@@ -818,7 +818,7 @@
                 }
             }
 
-            if(window.lucide) window.if (window.lucide && window.lucide.createIcons) lucide.createIcons();
+            if (window.lucide && window.lucide.createIcons) lucide.createIcons();
         }
 
         // ---- Select Account & Show Transactions ----
@@ -958,7 +958,7 @@
                     document.getElementById('txn-total-deposits').textContent = totalDeposits > 0 ? '₹ ' + totalDeposits.toLocaleString('en-IN', {minimumFractionDigits:2}) : '—';
                 }
 
-                if (window.lucide) window.if (window.lucide && window.lucide.createIcons) lucide.createIcons();
+                if (window.lucide && window.lucide.createIcons) lucide.createIcons();
             }
 
             const finalBalance = computeBalance(acc.name, acc.openingBalance);

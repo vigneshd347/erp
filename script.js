@@ -719,7 +719,15 @@ function addNewRow() {
 
 function fillInvoiceForm(data) {
     if (!invoiceForm) return;
-    
+
+    // Standardize payment status handling from saved data
+    const rawStatus = String(data.payment_status || data.paymentStatus || data.status || '').toLowerCase();
+    const isPaid = (rawStatus === 'paid');
+    const psEl = document.getElementById('payment-status');
+    if (psEl) {
+        psEl.value = isPaid ? 'paid' : 'pending';
+    }
+
     // Fill top level fields from formData keys
     Object.keys(data).forEach(key => {
         const input = invoiceForm.querySelector(`[name="${key}"]`);
@@ -763,6 +771,9 @@ function fillInvoiceForm(data) {
         });
     }
 
+    if (typeof calculateGrandTotal === 'function') calculateGrandTotal();
+    if (typeof togglePaymentDisplay === 'function') togglePaymentDisplay();
+    if (typeof updateBalanceDue === 'function') updateBalanceDue();
     if (typeof syncWithTemplate === 'function') syncWithTemplate();
 }
 
@@ -1192,12 +1203,20 @@ function calculateGrandTotal() {
     // Get additional charges
     const freightVal = parseFloat(document.querySelector('input[name="freight_amt"]')?.value) || 0;
     const rawGrandTotal = subTotal + cgst + sgst - discountAmt + freightVal;
-    const roundOff = Math.round(rawGrandTotal) - rawGrandTotal;
-    const grandTotal = rawGrandTotal + roundOff;
 
-    // Auto-update round off input
+    // Round off: auto-calculate unless user manually overrode
     const roundOffInput = document.querySelector('input[name="round_off"]');
-    if (roundOffInput) roundOffInput.value = roundOff.toFixed(2);
+    let roundOff, grandTotal;
+    if (window._roundOffManual && roundOffInput && roundOffInput.value !== '') {
+        // Use user's manual round off value
+        roundOff = parseFloat(roundOffInput.value) || 0;
+        grandTotal = rawGrandTotal + roundOff;
+    } else {
+        roundOff = Math.round(rawGrandTotal) - rawGrandTotal;
+        grandTotal = rawGrandTotal + roundOff;
+        // Auto-update round off input
+        if (roundOffInput) roundOffInput.value = roundOff.toFixed(2);
+    }
 
     document.getElementById('sub-total').textContent = `₹ ${subTotal.toFixed(2)}`;
     document.getElementById('cgst-total').textContent = `₹ ${cgst.toFixed(2)}`;
@@ -1205,6 +1224,10 @@ function calculateGrandTotal() {
     document.getElementById('grand-total').textContent = `₹ ${grandTotal.toFixed(2)}`;
 
     document.getElementById('total-words').textContent = `${numberToWords(Math.round(grandTotal))} Only`;
+
+    if (window.updateBalanceDue) {
+        window.updateBalanceDue();
+    }
 }
 
 // Live Syncing
@@ -1280,19 +1303,25 @@ function deductInvoiceStock() {
     }
 }
 
-const printBtn = document.getElementById('print-invoice');
-if (printBtn) {
-    printBtn.addEventListener('click', () => {
+window.handlePrintInvoice = function() {
+    try {
         if (typeof syncWithTemplate === 'function') syncWithTemplate();
         if (typeof deductInvoiceStock === 'function' && !window.location.pathname.includes('quotation')) deductInvoiceStock();
-        // Mark SO as completed if this is a despatch invoice
         if (window.__pendingDespatchSoId) {
             if (typeof markSOCompleted === 'function') markSOCompleted(window.__pendingDespatchSoId);
             localStorage.removeItem('manti_pending_despatch');
             window.__pendingDespatchSoId = null;
         }
         window.print();
-    });
+    } catch(e) {
+        console.error("Print Error:", e);
+        window.print();
+    }
+};
+
+const printBtn = document.getElementById('print-invoice');
+if (printBtn) {
+    printBtn.addEventListener('click', window.handlePrintInvoice);
 }
 
 
@@ -1428,16 +1457,27 @@ if (closeModal) {
     closeModal.addEventListener('click', closePreview);
 }
 
-if (printFromPreviewBtn) {
-    printFromPreviewBtn.addEventListener('click', () => {
-        if (typeof deductInvoiceStock === 'function') deductInvoiceStock();
+window.handlePrintFromPreview = function() {
+    try {
+        if (typeof syncWithTemplate === 'function') syncWithTemplate();
+        if (typeof deductInvoiceStock === 'function' && !window.location.pathname.includes('quotation')) deductInvoiceStock();
         if (window.__pendingDespatchSoId) {
             if (typeof markSOCompleted === 'function') markSOCompleted(window.__pendingDespatchSoId);
             localStorage.removeItem('manti_pending_despatch');
             window.__pendingDespatchSoId = null;
         }
+        if (typeof closePreview === 'function') closePreview();
+        setTimeout(() => {
+            window.print();
+        }, 150);
+    } catch(e) {
+        console.error("Print Preview Error:", e);
         window.print();
-    });
+    }
+};
+
+if (printFromPreviewBtn) {
+    printFromPreviewBtn.addEventListener('click', window.handlePrintFromPreview);
 }
 
 // Close modal on outside click
@@ -1462,6 +1502,8 @@ function openPreview() {
             previewContainer.appendChild(pageClone);
         });
     }
+
+    if (window.updateBalanceDue) window.updateBalanceDue();
 
     previewModal.style.display = 'block';
     document.body.style.overflow = 'hidden'; // Prevent main page scrolling
@@ -1499,11 +1541,31 @@ function serializeInvoiceData(status = 'Completed') {
 
     // Handle payment status and amount paid for the report
     const paymentStatusVal = document.getElementById('payment-status')?.value;
-    if (paymentStatusVal === 'paid') {
+    const isPaidVal = (paymentStatusVal === 'paid');
+    const grandNum = parseFloat((data.grandTotal || '0').replace(/[^0-9.]/g, '')) || 0;
+    const advanceNum = parseFloat(data.advance_payment || '0') || 0;
+
+    if (isPaidVal) {
         data.paymentStatus = 'Paid';
-        data.amountPaid = parseFloat(data.grandTotal.replace(/[^0-9.]/g, '')) || 0;
+        data.payment_status = 'paid';
+        data.status = 'Paid';
+        data.amountPaid = grandNum;
+    } else if (advanceNum > 0) {
+        if (advanceNum >= grandNum && grandNum > 0) {
+            data.paymentStatus = 'Paid';
+            data.payment_status = 'paid';
+            data.status = 'Paid';
+            data.amountPaid = grandNum;
+        } else {
+            data.paymentStatus = 'Partial';
+            data.payment_status = 'pending';
+            data.status = 'Partial';
+            data.amountPaid = advanceNum;
+        }
     } else {
         data.paymentStatus = 'Unpaid';
+        data.payment_status = 'pending';
+        data.status = 'Pending';
         data.amountPaid = 0;
     }
 
@@ -1551,9 +1613,12 @@ async function shareInvoice(platform) {
     if (paymentStatus === 'pending') {
         const bankDataParams = JSON.parse(localStorage.getItem('manti_bank_details') || '{}');
         if (bankDataParams.upi) {
-            const amount = (grandTotal || '').replace('₹ ', '').trim();
-            const upiLink = `upi://pay?pa=${bankDataParams.upi}&pn=Manti%20Jewel%20Art&am=${amount}&cu=INR`;
-            message += `\n\n📌 *Pending Payment:*\nYou can tap the link below to securely pay ₹${amount} via any UPI app:\n${upiLink}`;
+            const grandNum = parseFloat((grandTotal || '0').replace(/[^0-9.]/g, '')) || 0;
+            const advanceAmt = parseFloat(document.getElementById('advance_payment')?.value) || 0;
+            const balanceAmt = Math.max(0, grandNum - advanceAmt);
+            const payAmount = (advanceAmt > 0 && balanceAmt > 0) ? balanceAmt : grandNum;
+            const upiLink = `upi://pay?pa=${bankDataParams.upi}&pn=Manti%20Jewel%20Art&am=${payAmount.toFixed(2)}&cu=INR`;
+            message += `\n\n📌 *Pending Payment:*\nYou can tap the link below to securely pay ₹${payAmount.toFixed(2)} via any UPI app:\n${upiLink}`;
         }
     }
 
@@ -1663,10 +1728,13 @@ function handleSharedInvoice(base64Data) {
         }
 
         // payment logic
+        const rawStatus = String(data.payment_status || data.paymentStatus || data.status || '').toLowerCase();
+        const isPaidView = (rawStatus === 'paid');
+
         const seal = document.getElementById('paid-seal');
         const qr = document.getElementById('payment-qr');
         const bankSection = document.querySelector('.p-bank-info');
-        if (data.payment_status === 'paid') {
+        if (isPaidView) {
             if (seal) seal.style.display = 'flex';
             if (qr) qr.style.display = 'none';
             if (bankSection) bankSection.style.visibility = 'hidden';
@@ -1675,10 +1743,23 @@ function handleSharedInvoice(base64Data) {
             if (qr) {
                 qr.style.display = 'flex';
                 let upiId = data.bank?.upi || '';
-                if (upiId) {
-                    const amount = (data.grandTotal || '').replace('₹ ', '');
-                    const upiLink = `upi://pay?pa=${upiId}&pn=Manti%20Jewel%20Art&am=${amount}&cu=INR`;
-                    document.getElementById('qr-image').src = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(upiLink)}`;
+                if (!upiId) upiId = "mantijwewlartpvt@idfcbank";
+                const grandNum = parseFloat((data.grandTotal || '0').replace(/[^0-9.]/g, '')) || 0;
+                const advanceAmt = parseFloat(data.advance_payment || 0) || 0;
+                const balanceAmt = Math.max(0, grandNum - advanceAmt);
+                const hasAdvance = (advanceAmt > 0 && balanceAmt > 0);
+                const payAmount = hasAdvance ? balanceAmt : grandNum;
+
+                const qrLabels = document.querySelectorAll('#p-qr-label, .p-qr-label');
+                const labelText = hasAdvance ? `Scan to Pay Balance: ₹ ${payAmount.toFixed(2)}` : `Scan to Pay: ₹ ${payAmount.toFixed(2)}`;
+                qrLabels.forEach(lbl => { lbl.textContent = labelText; });
+
+                if (payAmount > 0) {
+                    const upiLink = `upi://pay?pa=${upiId}&pn=Manti%20Jewel%20Art&am=${payAmount.toFixed(2)}&cu=INR`;
+                    const qrImages = document.querySelectorAll('#qr-image, .qr-image');
+                    qrImages.forEach(img => {
+                        img.src = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(upiLink)}`;
+                    });
                 }
             }
             if (bankSection) bankSection.style.visibility = 'visible';
@@ -1760,6 +1841,50 @@ function handleSharedInvoice(base64Data) {
                 : discVal;
             pDiscPrint.textContent = `- ₹ ${discAmt.toFixed(2)}${label}`;
         }
+
+        // Advance payment print row
+        const advanceAmt = parseFloat(data.advance_payment) || 0;
+        const advanceDateVal = data.advance_date || '';
+        let formattedAdvDate = '';
+        if (advanceDateVal) {
+            const parts = advanceDateVal.split('-');
+            if (parts.length === 3) {
+                formattedAdvDate = `(${parts[2]}/${parts[1]}/${parts[0]})`;
+            } else {
+                formattedAdvDate = `(${advanceDateVal})`;
+            }
+        }
+        const pAdvanceRows = document.querySelectorAll('#p-advance-print-row, .p-advance-print-row');
+        pAdvanceRows.forEach(row => {
+            if (advanceAmt > 0) {
+                row.style.display = '';
+                const printSpan = row.querySelector('#p-advance-print, .p-advance-print');
+                if (printSpan) printSpan.textContent = '₹ ' + advanceAmt.toFixed(2);
+                const dateSpan = row.querySelector('#p-advance-date-print, .p-advance-date-print');
+                if (dateSpan) dateSpan.textContent = formattedAdvDate ? ' ' + formattedAdvDate : '';
+            } else {
+                row.style.display = 'none';
+            }
+        });
+
+        // Balance Due print row — hidden when Paid, visible when Pending
+        const pBalanceRows = document.querySelectorAll('#p-balance-print-row, .p-balance-print-row');
+        pBalanceRows.forEach(row => {
+            if (isPaidView) {
+                row.style.display = 'none';
+            } else {
+                const grandNum = parseFloat((data.grandTotal || '0').replace(/[^0-9.]/g, '')) || 0;
+                const balAmt   = Math.max(0, grandNum - advanceAmt);
+                row.style.display = '';
+                const printSpan = row.querySelector('#p-balance-due-print, .p-balance-due-print');
+                if (printSpan) printSpan.textContent = '₹ ' + balAmt.toFixed(2);
+            }
+        });
+
+        // Also sync the payment-status dropdown so togglePaymentDisplay() works correctly
+        const psEl = document.getElementById('payment-status');
+        if (psEl) psEl.value = isPaidView ? 'paid' : 'pending';
+
 
         // Use the existing paginator logic! It works perfectly on the cloned template.
         // We override allRows gathering to fetch from the newly populated pItemsBody
@@ -1847,20 +1972,25 @@ if (emailBtn) emailBtn.addEventListener('click', () => shareInvoice('email'));
 function togglePaymentDisplay() {
     const statusEl = document.getElementById('payment-status');
     const status = statusEl ? statusEl.value : 'pending';
-    const seal = document.getElementById('paid-seal');
-    const qr = document.getElementById('payment-qr');
-    const bankSection = document.querySelector('.p-bank-info');
+    const seals = document.querySelectorAll('#paid-seal, .paid-seal');
+    const qrs = document.querySelectorAll('#payment-qr, .payment-qr');
+    const bankSections = document.querySelectorAll('.p-bank-info');
 
     if (status === 'paid') {
         // PAID: hide bank details and QR, show stamp
-        if (seal) seal.style.display = 'flex';
-        if (qr) qr.style.display = 'none';
-        if (bankSection) bankSection.style.visibility = 'hidden';
+        seals.forEach(el => el.style.display = 'flex');
+        qrs.forEach(el => el.style.display = 'none');
+        bankSections.forEach(el => el.style.visibility = 'hidden');
     } else {
         // PENDING: show bank details and QR
-        if (seal) seal.style.display = 'none';
-        if (qr) { qr.style.display = 'flex'; generateQRCode(); }
-        if (bankSection) bankSection.style.visibility = 'visible';
+        seals.forEach(el => el.style.display = 'none');
+        qrs.forEach(el => el.style.display = 'flex');
+        bankSections.forEach(el => el.style.visibility = 'visible');
+        if (window.updateBalanceDue) window.updateBalanceDue(); else if (typeof generateQRCode === 'function') generateQRCode();
+    }
+    
+    if (window.updateBalanceDue) {
+        window.updateBalanceDue();
     }
 }
 
@@ -1879,25 +2009,65 @@ function syncShippingDetails() {
     }
 }
 
-function generateQRCode() {
+function generateQRCode(explicitGrandTotal, explicitAdvance) {
+    console.log('[QR] called with grandTotal:', explicitGrandTotal, 'advance:', explicitAdvance);
     let upiId = "";
     const savedBank = localStorage.getItem('manti_bank_details');
     if (savedBank) {
-        upiId = JSON.parse(savedBank).upi || "";
+        try { upiId = JSON.parse(savedBank).upi || ""; } catch(e){}
+    }
+    if (!upiId) {
+        upiId = document.getElementById('p-bank-upi')?.textContent?.trim() || 
+                document.querySelector('input[name="bank_upi"]')?.value?.trim() || 
+                "mantijwewlartpvt@idfcbank";
     }
 
-    if (!upiId) return;
-
     const name = "Manti Jewel Art";
-    const grandTotalEl = document.getElementById('grand-total');
-    if (!grandTotalEl) return;
-    const amount = grandTotalEl.textContent.replace('₹ ', '');
-    const qrImage = document.getElementById('qr-image');
-    if (!qrImage) return;
 
-    // Using a public QR API (GoQR.me) to generate a UPI payment QR
-    const upiLink = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(name)}&am=${amount}&cu=INR`;
-    qrImage.src = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(upiLink)}`;
+    // 1. Get Grand Total — prefer explicitly passed value, then DOM
+    let grandNum = (typeof explicitGrandTotal === 'number' && !isNaN(explicitGrandTotal))
+        ? explicitGrandTotal : 0;
+    if (grandNum === 0) {
+        const grandTotalEl = document.getElementById('grand-total');
+        if (grandTotalEl) grandNum = parseFloat(grandTotalEl.textContent.replace(/[^0-9.]/g, '')) || 0;
+    }
+    if (grandNum === 0) {
+        const pGrandEl = document.getElementById('p-grand-total-final');
+        if (pGrandEl) grandNum = parseFloat(pGrandEl.textContent.replace(/[^0-9.]/g, '')) || 0;
+    }
+
+    // 2. Get Advance — prefer explicitly passed value, then DOM input
+    let advanceAmt = (typeof explicitAdvance === 'number' && !isNaN(explicitAdvance))
+        ? explicitAdvance : -1;
+    if (advanceAmt < 0) {
+        const advInput = document.getElementById('advance_payment');
+        advanceAmt = (advInput && advInput.value !== '') ? (parseFloat(advInput.value) || 0) : 0;
+    }
+
+    // 3. Calculate Balance Due directly
+    const balanceAmt = Math.max(0, grandNum - advanceAmt);
+    const isBalanceMode = (advanceAmt > 0 && balanceAmt < grandNum);
+
+    // Determine payment amount for QR
+    const payAmount = isBalanceMode ? balanceAmt : grandNum;
+    console.log('[QR] grandNum:', grandNum, '| advanceAmt:', advanceAmt, '| balanceAmt:', balanceAmt, '| isBalanceMode:', isBalanceMode, '| payAmount:', payAmount);
+
+    // Update label on ALL QR code blocks in DOM
+    const labelText = isBalanceMode
+        ? `Scan to Pay Balance: ₹ ${payAmount.toFixed(2)}`
+        : `Scan to Pay: ₹ ${payAmount.toFixed(2)}`;
+    document.querySelectorAll('#p-qr-label, .p-qr-label').forEach(lbl => {
+        lbl.textContent = labelText;
+    });
+
+    if (payAmount <= 0) return;
+
+    // Generate UPI QR for exact payAmount
+    const upiLink = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(name)}&am=${payAmount.toFixed(2)}&cu=INR`;
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(upiLink)}`;
+    document.querySelectorAll('#qr-image, .qr-image').forEach(img => {
+        img.src = qrUrl;
+    });
 }
 
 function syncWithTemplate() {
@@ -2045,20 +2215,36 @@ function syncWithTemplate() {
     // 'Sub-Total' label in table is now 'Taxable'
     // Already added above
 
+    const freightNum = parseFloat(freightVal) || 0;
+    const roundOffNum = parseFloat(roundOffVal) || 0;
+
     const map = [
         ['p-sub-total-print', subTotalStr],
         ['p-cgst-total-print', cgstVal],
         ['p-sgst-total-print', sgstVal],
         ['p-grand-total-final', grandTotalVal],
         ['p-total-words', wordsVal],
-        ['p-freight-total-print', parseFloat(freightVal) === 0 ? '-' : `₹ ${parseFloat(freightVal).toFixed(2)}`],
-        ['p-round-off-print', parseFloat(roundOffVal) === 0 ? '-' : `₹ ${parseFloat(roundOffVal).toFixed(2)}`]
+        ['p-freight-total-print', freightNum === 0 ? '-' : `₹ ${freightNum.toFixed(2)}`],
+        ['p-round-off-print', roundOffNum === 0 ? '-' : `₹ ${roundOffNum.toFixed(2)}`]
     ];
 
     map.forEach(([id, val]) => {
         const el = document.getElementById(id);
         if (el) el.textContent = val;
     });
+
+    // Hide freight print row if zero
+    const pFreightPrintRow = document.getElementById('p-freight-print-row');
+    if (pFreightPrintRow) pFreightPrintRow.style.display = freightNum > 0 ? '' : 'none';
+
+    // Hide round off print row if zero
+    const pRoundOffPrintRow = document.getElementById('p-roundoff-print-row');
+    if (pRoundOffPrintRow) pRoundOffPrintRow.style.display = roundOffNum !== 0 ? '' : 'none';
+
+    // Advance payment / balance due sync to print
+    if (window.updateBalanceDue) {
+        window.updateBalanceDue();
+    }
 
         // Discount print row
         const pDiscRow = document.getElementById('p-discount-row');
@@ -2153,6 +2339,8 @@ function paginateInvoice() {
 
     tableRows.forEach(r => tbody.appendChild(r));
     if (taxableRow) tbody.appendChild(taxableRow);
+
+    if (window.updateBalanceDue) window.updateBalanceDue(); else if (typeof generateQRCode === 'function') generateQRCode();
 }
 
 const resetBtn = document.getElementById('reset-form');

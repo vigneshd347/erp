@@ -160,7 +160,7 @@
                     <button type="button" id="save-draft-invoice" class="btn-liquid btn-secondary">Draft</button>
                     <button type="button" id="complete-invoice" class="btn-liquid btn-primary">Complete</button>
                     <button type="button" id="show-preview" class="btn-liquid btn-outline">Preview</button>
-                     <button type="button" id="print-invoice" class="btn-liquid btn-secondary">Print Invoice</button>
+                     <button type="button" id="print-invoice" class="btn-liquid btn-secondary" onclick="handlePrintInvoice()">Print Invoice</button>
  
                     <button id="reset-form" class="btn-liquid btn-outline">Reset</button>
                 </div>
@@ -183,7 +183,7 @@
                         </div>
                     </section>
 
-                    <section class="form-section">
+                    <section class="form-section" id="ship-to-section">
                         <div class="section-title-sync">
                             <h3>Ship To</h3>
                             <label class="sync-label">
@@ -192,12 +192,12 @@
                             </label>
                         </div>
                         <div class="field-group">
-                            <input type="text" name="ship_name" placeholder="Receiver Name">
-                            <textarea name="ship_address" placeholder="Address" rows="2"></textarea>
-                            <input type="text" name="ship_state" placeholder="Postal Pin" maxlength="6">
-                            <input type="text" name="ship_gstin" placeholder="GSTIN">
-                            <input type="text" name="ship_mobile" placeholder="Mobile No">
-                            <input type="email" name="ship_email" placeholder="Email ID">
+                            <input type="text" name="ship_name" placeholder="Receiver Name" oninput="checkShipToVisibility()">
+                            <textarea name="ship_address" placeholder="Address" rows="2" oninput="checkShipToVisibility()"></textarea>
+                            <input type="text" name="ship_state" placeholder="Postal Pin" maxlength="6" oninput="checkShipToVisibility()">
+                            <input type="text" name="ship_gstin" placeholder="GSTIN" oninput="checkShipToVisibility()">
+                            <input type="text" name="ship_mobile" placeholder="Mobile No" oninput="checkShipToVisibility()">
+                            <input type="email" name="ship_email" placeholder="Email ID" oninput="checkShipToVisibility()">
                         </div>
                     </section>
 
@@ -214,20 +214,20 @@
                                 <option value="pending" selected>Pending</option>
                             </select>
                         </div>
-                        <div class="field-row">
-                            <select name="buyer_order" id="so-select" onchange="handleSOSelect(this)"
+                        <div class="field-row" id="row-buyer-supplier">
+                            <select name="buyer_order" id="so-select" onchange="handleSOSelect(this); checkOptionalFieldsVisibility()"
                                 style="padding: 10px; border: 1.5px solid #d1d5db; border-radius: 8px; background: #f9fafb; color: #374151; font-size: 0.9rem;">
                                 <option value="">Buyer's Order No (Select SO)</option>
                             </select>
-                            <input type="text" name="supplier_ref" placeholder="Supplier's Ref.">
+                            <input type="text" name="supplier_ref" placeholder="Supplier's Ref." oninput="checkOptionalFieldsVisibility()">
                         </div>
-                        <div class="field-row">
-                            <input type="text" name="vehicle_no" placeholder="Vehicle No">
-                            <input type="date" name="delivery_date" placeholder="Delivery Date">
+                        <div class="field-row" id="row-vehicle-delivery">
+                            <input type="text" name="vehicle_no" placeholder="Vehicle No" oninput="checkOptionalFieldsVisibility()">
+                            <input type="date" name="delivery_date" placeholder="Delivery Date" oninput="checkOptionalFieldsVisibility()">
                         </div>
-                        <div class="field-row">
-                            <input type="text" name="transport_details" placeholder="Transport Details">
-                            <input type="text" name="eway_bill" placeholder="E-Way Bill No">
+                        <div class="field-row" id="row-transport-eway">
+                            <input type="text" name="transport_details" placeholder="Transport Details" oninput="checkOptionalFieldsVisibility()">
+                            <input type="text" name="eway_bill" placeholder="E-Way Bill No" oninput="checkOptionalFieldsVisibility()">
                         </div>
                     </section>
                 </div>
@@ -303,17 +303,32 @@
                             <span>Discount Applied:</span>
                             <span id="discount-amount-display" style="color:#ea580c; font-weight:600;">- ₹ 0.00</span>
                         </div>
-                        <div class="total-row">
-                            <span>Insurance/Freight:</span>
-                            <input type="number" name="freight_amt" value="0.00" step="0.01" class="small-input">
+                        <div class="total-row" id="row-freight-display">
+                            <span>Packing / Freight:</span>
+                            <input type="number" name="freight_amt" id="freight_amt" value="" step="0.01" class="small-input" placeholder="0.00" oninput="checkFreightVisibility()">
                         </div>
                         <div class="total-row">
-                            <span>Round Off:</span>
-                            <input type="number" name="round_off" value="0.00" step="0.01" class="small-input">
+                            <span style="display:flex;align-items:center;gap:6px;">Round Off:
+                                <button type="button" id="roundoff-lock-btn" onclick="toggleRoundOffLock()" title="Click to manually override round off" style="background:none;border:none;cursor:pointer;padding:2px 4px;border-radius:4px;font-size:0.75rem;color:#6b7280;line-height:1;" aria-label="Toggle round off lock">
+                                    <span id="roundoff-lock-icon">🔒 Auto</span>
+                                </button>
+                            </span>
+                            <input type="number" name="round_off" id="round_off_input" value="0.00" step="0.01" class="small-input" readonly style="background:#f3f4f6;cursor:not-allowed;" oninput="onRoundOffInput()" onclick="if(this.hasAttribute('readonly')) toggleRoundOffLock()">
+                        </div>
+                        <div class="total-row" id="advance-payment-row" style="background:#f0fdf4;border-radius:6px;padding:4px 6px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                            <span style="color:#16a34a;font-weight:600;font-size:0.83rem;">Advance Payment:</span>
+                            <div style="display:flex;align-items:center;gap:6px;">
+                                <input type="date" name="advance_date" id="advance_date" class="small-input" style="border-color:#86efac !important;font-size:0.75rem;padding:3px 5px;width:115px;background:#fff;border-radius:4px;color:#166534;" title="Advance Date" onchange="updateBalanceDue()" oninput="updateBalanceDue()">
+                                <input type="number" name="advance_payment" id="advance_payment" value="" step="0.01" class="small-input" placeholder="0.00" style="border-color:#86efac !important;" oninput="updateBalanceDue()">
+                            </div>
                         </div>
                         <div class="total-row highlight">
                             <span>Grand Total:</span>
                             <span id="grand-total">₹ 0.00</span>
+                        </div>
+                        <div class="total-row" id="balance-due-row" style="display:none;background:#fef2f2;border-radius:6px;padding:4px 0;">
+                            <span style="color:#dc2626;font-weight:700;">Balance Due:</span>
+                            <span id="balance-due" style="color:#dc2626;font-weight:800;">₹ 0.00</span>
                         </div>
                         <p id="total-words" class="total-words"></p>
                     </div>
@@ -516,20 +531,22 @@
                     <div>: <span id="p-bill-gstin"></span></div>
                 </div>
 
-                <div class="p-thin-orange-hr mt-10 mb-10" style="margin-left: 0;"></div>
+                <div id="p-ship-to-block" class="p-thin-orange-hr mt-10 mb-10" style="margin-left: 0;"></div>
 
-                <h4 class="p-section-title">Ship To</h4>
-                <div class="kv-grid">
-                    <div>Name</div>
-                    <div>: <span id="p-ship-name"></span></div>
-                    <div>Address</div>
-                    <div>: <span id="p-ship-address"></span></div>
-                    <div>Mobile / Email</div>
-                    <div>: <span id="p-ship-contact"></span></div>
-                    <div>Pin Code</div>
-                    <div>: <span id="p-ship-state"></span></div>
-                    <div>GSTIN</div>
-                    <div>: <span id="p-ship-gstin"></span></div>
+                <div id="p-ship-to-section">
+                    <h4 class="p-section-title">Ship To</h4>
+                    <div class="kv-grid">
+                        <div>Name</div>
+                        <div>: <span id="p-ship-name"></span></div>
+                        <div>Address</div>
+                        <div>: <span id="p-ship-address"></span></div>
+                        <div>Mobile / Email</div>
+                        <div>: <span id="p-ship-contact"></span></div>
+                        <div>Pin Code</div>
+                        <div>: <span id="p-ship-state"></span></div>
+                        <div>GSTIN</div>
+                        <div>: <span id="p-ship-gstin"></span></div>
+                    </div>
                 </div>
             </div>
 
@@ -545,19 +562,19 @@
 
                 <div class="p-thin-orange-hr mt-10 mb-10"></div>
 
-                <div class="kv-grid">
-                    <div>Buyer's Order No</div>
-                    <div>: <span id="p-buyer-order"></span></div>
-                    <div>Supplier's Ref.</div>
-                    <div>: <span id="p-supplier-ref"></span></div>
-                    <div>Vehicle Number</div>
-                    <div>: <span id="p-vehicle"></span></div>
-                    <div>Delivery Date</div>
-                    <div>: <span id="p-delivery-date"></span></div>
-                    <div>Transport Details</div>
-                    <div>: <span id="p-transport"></span></div>
-                    <div>E-Way Bill No</div>
-                    <div>: <span id="p-eway-bill"></span></div>
+                <div class="kv-grid" id="p-optional-details-grid">
+                    <div id="p-buyer-order-label">Buyer's Order No</div>
+                    <div id="p-buyer-order-val">: <span id="p-buyer-order"></span></div>
+                    <div id="p-supplier-ref-label">Supplier's Ref.</div>
+                    <div id="p-supplier-ref-val">: <span id="p-supplier-ref"></span></div>
+                    <div id="p-vehicle-label">Vehicle Number</div>
+                    <div id="p-vehicle-val">: <span id="p-vehicle"></span></div>
+                    <div id="p-delivery-date-label">Delivery Date</div>
+                    <div id="p-delivery-date-val">: <span id="p-delivery-date"></span></div>
+                    <div id="p-transport-label">Transport Details</div>
+                    <div id="p-transport-val">: <span id="p-transport"></span></div>
+                    <div id="p-eway-bill-label">E-Way Bill No</div>
+                    <div id="p-eway-bill-val">: <span id="p-eway-bill"></span></div>
                 </div>
             </div>
         </div>
@@ -623,20 +640,30 @@
                         <td class="st-colon">:</td>
                         <td class="st-val" style="color:#ea580c;"><span id="p-discount-print">-</span></td>
                     </tr>
-                    <tr>
-                        <td class="st-label">Freight Packing Charges</td>
+                    <tr id="p-freight-print-row">
+                        <td class="st-label">Packing / Freight</td>
                         <td class="st-colon">:</td>
                         <td class="st-val"><span id="p-freight-total-print">-</span></td>
                     </tr>
-                    <tr>
+                    <tr id="p-roundoff-print-row">
                         <td class="st-label">Round off</td>
                         <td class="st-colon">:</td>
                         <td class="st-val"><span id="p-round-off-print">-</span></td>
+                    </tr>
+                    <tr id="p-advance-print-row" class="p-advance-print-row" style="display:none;">
+                        <td class="st-label" style="color:#16a34a;">Advance Payment <span id="p-advance-date-print" class="p-advance-date-print" style="font-size:0.75rem;font-weight:500;color:#15803d;margin-left:2px;"></span></td>
+                        <td class="st-colon">:</td>
+                        <td class="st-val" style="color:#16a34a;"><span id="p-advance-print" class="p-advance-print">-</span></td>
                     </tr>
                     <tr class="st-total-row">
                         <td class="st-label">Grand Total</td>
                         <td class="st-colon">:</td>
                         <td class="st-val"><span id="p-grand-total-final"></span></td>
+                    </tr>
+                    <tr id="p-balance-print-row" class="p-balance-print-row" style="display:none;">
+                        <td class="st-label" style="color:#dc2626;font-weight:700;">Balance Due</td>
+                        <td class="st-colon">:</td>
+                        <td class="st-val" style="color:#dc2626;font-weight:800;"><span id="p-balance-due-print" class="p-balance-due-print">-</span></td>
                     </tr>
                 </table>
             </div>
@@ -650,9 +677,9 @@
                 <div class="p-line"></div>
             </div>
             <div style="display: flex; gap: 1rem; align-items: flex-start; margin-top: 10px;">
-                <div id="payment-qr" style="flex-shrink: 0; text-align: center;">
-                    <img id="qr-image" src="" alt="Payment QR" style="width: 90px; height: 90px; margin-bottom: 3px;">
-                    <p style="font-size: 0.7rem; font-weight: 700; margin: 0;">Scan to Pay</p>
+                <div id="payment-qr" class="payment-qr" style="flex-shrink: 0; text-align: center;">
+                    <img id="qr-image" class="qr-image" src="" alt="Payment QR" style="width: 90px; height: 90px; margin-bottom: 3px;">
+                    <p id="p-qr-label" class="p-qr-label" style="font-size: 0.7rem; font-weight: 700; margin: 0; color: #1e293b;">Scan to Pay</p>
                 </div>
                 <!-- Terms & Conditions in Print -->
                 <div id="p-terms-section" style="flex: 1; padding: 6px 10px; border: 1px solid #e2e8f0; border-radius: 4px; font-size: 0.72rem; line-height: 1.5; color: #475569;">
@@ -686,7 +713,7 @@
             <div class="modal-actions" style="display: flex; justify-content: flex-end; gap: 10px;">
                 <button id="send-whatsapp" class="btn-liquid btn-outline">Send WhatsApp</button>
                 <button id="send-email" class="btn-liquid btn-outline">Send Email</button>
-                <button id="print-from-preview" class="btn-liquid btn-primary">Print This Invoice</button>
+                <button type="button" id="print-from-preview" class="btn-liquid btn-primary" onclick="handlePrintFromPreview()">Print This Invoice</button>
             </div>
         </div>
     </div>
@@ -696,7 +723,7 @@
         if (window.lucide && window.lucide.createIcons) lucide.createIcons();
     </script>
     <script src="liquid-button.js"></script>
-    <script src="script.js?v=24"></script>
+    <script src="script.js?v=25"></script>
 
     <!-- Invoice-specific logic -->
     <script>
@@ -979,6 +1006,222 @@
         note.innerHTML = `✅ EWB No. <span style="font-family:monospace;">${ewbNo}</span> linked to this invoice!`;
         btn.parentNode.appendChild(note);
     }
+    </script>
+
+    <script>
+    // ─── Conditional Visibility Logic ─────────────────────────────────────────
+
+    // Round Off: auto/manual toggle
+    window._roundOffManual = false;
+    window.toggleRoundOffLock = toggleRoundOffLock;
+
+    function toggleRoundOffLock() {
+        window._roundOffManual = !window._roundOffManual;
+        const input = document.getElementById('round_off_input');
+        const icon = document.getElementById('roundoff-lock-icon');
+        if (window._roundOffManual) {
+            if (input) {
+                input.removeAttribute('readonly');
+                input.style.background = '#ffffff';
+                input.style.cursor = 'auto';
+                input.focus();
+                input.select();
+            }
+            if (icon) icon.textContent = '✏️ Manual';
+        } else {
+            if (input) {
+                input.setAttribute('readonly', 'true');
+                input.style.background = '#f3f4f6';
+                input.style.cursor = 'not-allowed';
+            }
+            if (icon) icon.textContent = '🔒 Auto';
+            // Re-trigger calculation to restore auto value
+            if (window.calculateGrandTotal) calculateGrandTotal();
+            if (window.syncWithTemplate) syncWithTemplate();
+        }
+    }
+
+    window.onRoundOffInput = function() {
+        window._roundOffManual = true;
+        const icon = document.getElementById('roundoff-lock-icon');
+        if (icon) icon.textContent = '✏️ Manual';
+        if (window.calculateGrandTotal) calculateGrandTotal();
+        if (window.syncWithTemplate) syncWithTemplate();
+    };
+
+    // Advance Payment / Balance Due
+    window.updateBalanceDue = updateBalanceDue;
+    function updateBalanceDue() {
+        const advanceInput = document.getElementById('advance_payment');
+        const advanceDateInput = document.getElementById('advance_date');
+        const advanceRow = document.getElementById('advance-payment-row');
+        const balanceDueRow = document.getElementById('balance-due-row');
+        const balanceDueEl = document.getElementById('balance-due');
+        const grandTotalEl = document.getElementById('grand-total');
+
+        const advance = parseFloat(advanceInput?.value) || 0;
+        const advanceDateVal = advanceDateInput?.value || '';
+        let grandTotal = parseFloat((grandTotalEl?.textContent || '0').replace(/[^0-9.]/g, '')) || 0;
+        if (grandTotal === 0) {
+            const pGrandEl = document.getElementById('p-grand-total-final');
+            if (pGrandEl) grandTotal = parseFloat((pGrandEl.textContent || '0').replace(/[^0-9.]/g, '')) || 0;
+        }
+        const balance = Math.max(0, grandTotal - advance);
+
+        let formattedAdvDate = '';
+        if (advanceDateVal) {
+            const parts = advanceDateVal.split('-');
+            if (parts.length === 3) {
+                formattedAdvDate = `(${parts[2]}/${parts[1]}/${parts[0]})`;
+            } else {
+                formattedAdvDate = `(${advanceDateVal})`;
+            }
+        }
+
+        // Advance row should always be visible so user can type
+        if (advanceRow) advanceRow.style.display = 'flex';
+
+        const paymentStatus = document.getElementById('payment-status')?.value;
+        const isPaid = String(paymentStatus || '').toLowerCase() === 'paid';
+
+        // If Paid, hide balance due. If Pending, show balance due.
+        if (isPaid) {
+            if (balanceDueRow) balanceDueRow.style.display = 'none';
+        } else {
+            if (balanceDueRow) balanceDueRow.style.display = 'flex';
+            if (balanceDueEl) balanceDueEl.textContent = '₹ ' + balance.toFixed(2);
+        }
+
+        // Sync to print template & all cloned print pages
+        const pAdvanceRows = document.querySelectorAll('#p-advance-print-row, .p-advance-print-row');
+        pAdvanceRows.forEach(row => {
+            if (advance > 0) {
+                row.style.display = '';
+                const printSpan = row.querySelector('#p-advance-print, .p-advance-print');
+                if (printSpan) printSpan.textContent = '₹ ' + advance.toFixed(2);
+                const dateSpan = row.querySelector('#p-advance-date-print, .p-advance-date-print');
+                if (dateSpan) dateSpan.textContent = formattedAdvDate ? ' ' + formattedAdvDate : '';
+            } else {
+                row.style.display = 'none';
+            }
+        });
+
+        const pBalanceRows = document.querySelectorAll('#p-balance-print-row, .p-balance-print-row');
+        pBalanceRows.forEach(row => {
+            if (isPaid) {
+                row.style.display = 'none';
+            } else {
+                row.style.display = '';
+                const printSpan = row.querySelector('#p-balance-due-print, .p-balance-due-print');
+                if (printSpan) printSpan.textContent = '₹ ' + balance.toFixed(2);
+            }
+        });
+
+        // ---- INLINE QR GENERATION (self-contained, no dependency on script.js) ----
+        const isBalanceMode = (advance > 0 && balance < grandTotal);
+        const payAmount = isBalanceMode ? balance : grandTotal;
+
+        // Get UPI ID
+        let upiId = '';
+        try {
+            const savedBank = localStorage.getItem('manti_bank_details');
+            if (savedBank) upiId = JSON.parse(savedBank).upi || '';
+        } catch(e) {}
+        if (!upiId) upiId = document.getElementById('p-bank-upi')?.textContent?.trim() || 'mantijwewlartpvt@idfcbank';
+
+        const labelText = isBalanceMode
+            ? `Scan to Pay Balance: ₹ ${payAmount.toFixed(2)}`
+            : `Scan to Pay: ₹ ${payAmount.toFixed(2)}`;
+
+        document.querySelectorAll('#p-qr-label, .p-qr-label').forEach(lbl => {
+            lbl.textContent = labelText;
+        });
+
+        if (payAmount > 0) {
+            const upiLink = `upi://pay?pa=${upiId}&pn=${encodeURIComponent('Manti Jewel Art')}&am=${payAmount.toFixed(2)}&cu=INR`;
+            const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(upiLink)}`;
+            document.querySelectorAll('#qr-image, .qr-image').forEach(img => {
+                img.src = qrUrl;
+            });
+        }
+        // ---- END INLINE QR ----
+    }
+
+    // Ship To: hide section in form if all fields are empty
+    function checkShipToVisibility() {
+        // In the form, we never hide the section — just control print template
+        syncShipToPrint();
+    }
+
+    function syncShipToPrint() {
+        const shipName = document.querySelector('input[name="ship_name"]')?.value?.trim() || '';
+        const shipAddress = document.querySelector('textarea[name="ship_address"]')?.value?.trim() || '';
+        const shipGstin = document.querySelector('input[name="ship_gstin"]')?.value?.trim() || '';
+        const shipMobile = document.querySelector('input[name="ship_mobile"]')?.value?.trim() || '';
+        const shipEmail = document.querySelector('input[name="ship_email"]')?.value?.trim() || '';
+        const hasShip = shipName || shipAddress || shipGstin || shipMobile || shipEmail;
+
+        const pShipSection = document.getElementById('p-ship-to-section');
+        const pShipDivider = document.getElementById('p-ship-to-block');
+        if (pShipSection) pShipSection.style.display = hasShip ? '' : 'none';
+        if (pShipDivider) pShipDivider.style.display = hasShip ? '' : 'none';
+    }
+
+    // Optional fields: hide rows in print template if empty
+    function checkOptionalFieldsVisibility() {
+        syncOptionalPrintRows();
+    }
+
+    function syncOptionalPrintRows() {
+        const fields = [
+            { val: () => document.querySelector('[name="buyer_order"]')?.value, labelId: 'p-buyer-order-label', valId: 'p-buyer-order-val' },
+            { val: () => document.querySelector('[name="supplier_ref"]')?.value, labelId: 'p-supplier-ref-label', valId: 'p-supplier-ref-val' },
+            { val: () => document.querySelector('[name="vehicle_no"]')?.value, labelId: 'p-vehicle-label', valId: 'p-vehicle-val' },
+            { val: () => document.querySelector('[name="delivery_date"]')?.value, labelId: 'p-delivery-date-label', valId: 'p-delivery-date-val' },
+            { val: () => document.querySelector('[name="transport_details"]')?.value, labelId: 'p-transport-label', valId: 'p-transport-val' },
+            { val: () => document.querySelector('[name="eway_bill"]')?.value, labelId: 'p-eway-bill-label', valId: 'p-eway-bill-val' },
+        ];
+        fields.forEach(f => {
+            const v = (f.val() || '').trim();
+            const display = v ? '' : 'none';
+            const lel = document.getElementById(f.labelId);
+            const vel = document.getElementById(f.valId);
+            if (lel) lel.style.display = display;
+            if (vel) vel.style.display = display;
+        });
+    }
+
+    // Freight / Packing Charges: hide in print if zero/empty
+    function checkFreightVisibility() {
+        const freightVal = parseFloat(document.getElementById('freight_amt')?.value) || 0;
+        const pFreightRow = document.getElementById('p-freight-print-row');
+        if (pFreightRow) pFreightRow.style.display = freightVal > 0 ? '' : 'none';
+        if (window.calculateGrandTotal) calculateGrandTotal();
+    }
+
+    // Patch syncWithTemplate to also sync advance payment and optional fields
+    document.addEventListener('CloudDataLoaded', () => {
+        const origSync = window.syncWithTemplate;
+        if (typeof origSync === 'function') {
+            window.syncWithTemplate = function() {
+                origSync.apply(this, arguments);
+                syncShipToPrint();
+                syncOptionalPrintRows();
+                checkFreightVisibility();
+                updateBalanceDue();
+            };
+        }
+    });
+
+    // Initialize on page load
+    window.addEventListener('load', () => {
+        setTimeout(() => {
+            syncShipToPrint();
+            syncOptionalPrintRows();
+            checkFreightVisibility();
+            updateBalanceDue();
+        }, 800);
+    });
     </script>
 
     <!-- Lucide icons: guaranteed init after full DOM parse -->

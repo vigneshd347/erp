@@ -351,9 +351,7 @@
                         document.getElementById('report-container-wrapper').style.display = 'block';
                         document.getElementById('empty-state-greeting').style.display = 'none';
 
-                        if (window.lucide) {
-                            window.if (window.lucide && window.lucide.createIcons) lucide.createIcons();
-                        }
+                        if (window.lucide && window.lucide.createIcons) lucide.createIcons();
 
                         if (typeof window.loadReport === 'function') window.loadReport(type);
                         else window._pendingReport = type;
@@ -518,7 +516,7 @@
     <script>
         document.addEventListener('CloudDataLoaded', () => {
             // Initialize Lucide icons immediately on page load (fixes sidebar icons)
-            if (window.lucide) window.if (window.lucide && window.lucide.createIcons) lucide.createIcons();
+            if (window.lucide && window.lucide.createIcons) lucide.createIcons();
             
             const reportSelector = document.getElementById('report-type');
             const reportHead = document.getElementById('report-head');
@@ -561,16 +559,28 @@
                         decoded._taxTotal   = decoded._cgstTotal + decoded._sgstTotal;
 
                         // Paid amount — if marked Paid but amountPaid is 0, auto-fill from grandTotal
-                        const rawStatus = decoded.paymentStatus || decoded.payment_status || decoded.status || '';
-                        const isPaidStatus = rawStatus === 'Paid' || rawStatus === 'paid';
+                        const rawStatus = String(decoded.paymentStatus || decoded.payment_status || decoded.status || '').toLowerCase();
+                        const isPaidStatus = rawStatus === 'paid';
+                        const advanceAmt = parseNum(decoded.advance_payment || decoded.advancePayment || 0);
                         let rawPaid = parseNum(decoded.amountPaid);
-                        if (isPaidStatus && rawPaid === 0) rawPaid = decoded._grandTotal;
+                        if (isPaidStatus) {
+                            rawPaid = decoded._grandTotal;
+                        } else if (advanceAmt > 0) {
+                            rawPaid = Math.max(rawPaid, advanceAmt);
+                        }
                         decoded._amountPaid = rawPaid;
 
-                        decoded._date       = decoded.inv_date || decoded.date || decoded.invoiceData?.date || '';
+                        decoded._date       = decoded.inv_date || decoded.date || decoded.invoiceData?.date || (decoded.timestamp ? String(decoded.timestamp).split('T')[0] : '');
                         decoded._invoiceNum = decoded.inv_no   || decoded.invoiceData?.invoiceNum || decoded.invoiceNum || '';
-                        decoded._customer   = decoded.bill_name || decoded.customerData?.bill_name || '';
-                        decoded._status     = isPaidStatus ? 'Paid' : (decoded._amountPaid > 0 && decoded._amountPaid < decoded._grandTotal ? 'Partial' : 'Unpaid');
+                        decoded._customer   = decoded.bill_name || decoded.customerData?.bill_name || decoded.ship_name || 'Walk-in Customer';
+                        
+                        if (isPaidStatus || (decoded._grandTotal > 0 && decoded._amountPaid >= decoded._grandTotal)) {
+                            decoded._status = 'Paid';
+                        } else if (decoded._amountPaid > 0 && decoded._amountPaid < decoded._grandTotal) {
+                            decoded._status = 'Partial';
+                        } else {
+                            decoded._status = 'Unpaid';
+                        }
 
                         result.push(decoded);
                     } catch(e) { /* skip corrupt entry */ }
@@ -585,10 +595,10 @@
                     const oid = String(o.id || '').toUpperCase();
                     const otype = String(o.type || '').toUpperCase();
 
-                    // Strictly EXCLUDE Purchase Orders (POs belong to Purchases, not Sales Invoices)
+                    // Strictly EXCLUDE Purchase Orders and un-invoiced Sales Orders
                     if (otype === 'PURCHASE ORDER' || oid.startsWith('PO-')) return;
 
-                    const isInvoiceType = otype === 'TAX INVOICE' || otype === 'INVOICE' || otype === 'SALES ORDER' || oid.startsWith('SO-') || o.invoiceNo;
+                    const isInvoiceType = otype === 'TAX INVOICE' || otype === 'INVOICE' || (o.invoiceNo && String(o.invoiceNo).trim() !== '');
                     if (!isInvoiceType) return;
 
                     const gt = parseNum(o.amount || o.grandTotal);
@@ -1477,7 +1487,7 @@
                         </tr>
                     `;
                     
-                    if (window.lucide) window.if (window.lucide && window.lucide.createIcons) lucide.createIcons();
+                    if (window.lucide && window.lucide.createIcons) lucide.createIcons();
                 }
                 else if (type === 'expenses') {
                     const filterYear = document.getElementById('report-year-filter').value;
@@ -2424,7 +2434,7 @@
                         });
                         
                         reportBody.innerHTML = bodyHtml;
-                        if (window.lucide) window.if (window.lucide && window.lucide.createIcons) lucide.createIcons();
+                        if (window.lucide && window.lucide.createIcons) lucide.createIcons();
                     }
                 }
                 else if (type === 'production') {
@@ -3225,8 +3235,8 @@
                         : `Sales (Invoice) Report`;
                     document.getElementById('report-subtitle').textContent = new Date().toLocaleDateString('en-IN', { year:'numeric', month:'long', day:'numeric' });
 
-                    searchInput.style.display = 'none';
-                    document.getElementById('report-table').setAttribute('data-no-filter', 'true');
+                    searchInput.style.display = 'block';
+                    document.getElementById('report-table').removeAttribute('data-no-filter');
 
                     const allInv = window.getAllSavedInvoices().filter(inv => isWithinDateFilter(inv._date));
                     allInv.sort((a, b) => new Date(b._date) - new Date(a._date));
@@ -3517,7 +3527,7 @@
                         </tr>`;
                         reportBody.innerHTML = bodyHtml;
                     }
-                    if (window.lucide) window.if (window.lucide && window.lucide.createIcons) lucide.createIcons();
+                    if (window.lucide && window.lucide.createIcons) lucide.createIcons();
                 }
 
                 let genericTitle = 'Report';
@@ -4009,10 +4019,13 @@
                 <span id="invoice-pdf-modal-title" style="font-weight:700; font-size:1rem;">Invoice Preview</span>
             </div>
             <div style="display:flex; gap:8px;">
-                <button onclick="document.getElementById('invoice-pdf-iframe').contentWindow.print()" style="background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); color:#fff; border-radius:8px; padding:6px 14px; font-size:0.82rem; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px;">
-                    Print
+                <button type="button" onclick="printInvoiceIframe()" style="background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); color:#fff; border-radius:8px; padding:6px 14px; font-size:0.82rem; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px;">
+                    🖨️ Print
                 </button>
-                <button onclick="closeInvoicePdfModal()" style="background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); color:#fff; border-radius:8px; padding:6px 12px; font-size:1.1rem; font-weight:700; cursor:pointer; line-height:1;">✕</button>
+                <button type="button" onclick="if(document.getElementById('invoice-pdf-iframe').src) window.open(document.getElementById('invoice-pdf-iframe').src, '_blank')" style="background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); color:#fff; border-radius:8px; padding:6px 14px; font-size:0.82rem; font-weight:600; cursor:pointer; display:flex; align-items:center; gap:6px;" title="Open full invoice in new tab">
+                    ↗ Open in New Tab
+                </button>
+                <button type="button" onclick="closeInvoicePdfModal()" style="background:rgba(255,255,255,0.15); border:1px solid rgba(255,255,255,0.3); color:#fff; border-radius:8px; padding:6px 12px; font-size:1.1rem; font-weight:700; cursor:pointer; line-height:1;">✕</button>
             </div>
         </div>
         <!-- Body -->
@@ -4028,6 +4041,21 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script>
+    window.printInvoiceIframe = function() {
+        try {
+            const iframe = document.getElementById('invoice-pdf-iframe');
+            if (iframe && iframe.contentWindow) {
+                iframe.contentWindow.focus();
+                iframe.contentWindow.print();
+            } else {
+                window.print();
+            }
+        } catch(e) {
+            console.error("Iframe print error, opening in new tab:", e);
+            const iframe = document.getElementById('invoice-pdf-iframe');
+            if (iframe && iframe.src) window.open(iframe.src, '_blank');
+        }
+    };
     window.openInvoiceModal = function(url) {
         const modal = document.getElementById('invoice-pdf-modal');
         const iframe = document.getElementById('invoice-pdf-iframe');
@@ -4048,22 +4076,34 @@
         if (savedInvoices[soId]) {
             const entries = Array.isArray(savedInvoices[soId]) ? savedInvoices[soId] : [savedInvoices[soId]];
             let lastEntry = entries[entries.length - 1];
-            let decoded;
+            
             if (typeof lastEntry === 'string') {
-                decoded = JSON.parse(decodeURIComponent(escape(atob(lastEntry))));
+                try {
+                    let decoded = JSON.parse(decodeURIComponent(escape(atob(lastEntry))));
+                    decoded.paymentStatus = 'Paid';
+                    decoded.payment_status = 'paid';
+                    decoded.status = 'Paid';
+                    decoded.amountPaid = parseFloat(String(decoded.grandTotal || decoded.totals?.grandTotal || '0').replace(/[^0-9.]/g, '')) || 0;
+                    const newEntry = btoa(unescape(encodeURIComponent(JSON.stringify(decoded))));
+                    entries.push(newEntry);
+                } catch(e) {}
             } else {
-                decoded = lastEntry;
+                let decoded = Object.assign({}, lastEntry);
+                decoded.paymentStatus = 'Paid';
+                decoded.payment_status = 'paid';
+                decoded.status = 'Paid';
+                decoded.amountPaid = parseFloat(String(decoded.grandTotal || decoded.totals?.grandTotal || '0').replace(/[^0-9.]/g, '')) || 0;
+                entries.push(decoded);
             }
             
-            decoded.paymentStatus = 'Paid';
-            decoded.amountPaid = parseFloat(String(decoded.grandTotal || decoded.totals?.grandTotal || '0').replace(/[^0-9.]/g, '')) || 0;
-            
-            const newEntry = btoa(unescape(encodeURIComponent(JSON.stringify(decoded))));
-            entries.push(newEntry);
             savedInvoices[soId] = entries;
             localStorage.setItem('manti_saved_invoices', JSON.stringify(savedInvoices));
             if (window.syncKeyToSupabase) window.syncKeyToSupabase('manti_saved_invoices', savedInvoices);
-            window.location.reload();
+            if (window.loadReport) {
+                window.loadReport(window._currentReportType || 'tax-invoices');
+            } else {
+                window.location.reload();
+            }
         }
     };
 

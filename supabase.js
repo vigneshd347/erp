@@ -119,31 +119,12 @@ if (window.MANTI_SEED_DATA) {
 
 function updateSyncIndicator() {
     let indicator = document.getElementById('manti-sync-indicator');
-    if (window.mantiSyncPromises.length > 0) {
-        if (!indicator) {
-            indicator = document.createElement('div');
-            indicator.id = 'manti-sync-indicator';
-            indicator.innerHTML = '<style>@keyframes spin { 100% { transform: rotate(360deg); } }</style><div style="width: 16px; height: 16px; border: 2px solid #e0e7ff; border-top-color: #5454d4; border-radius: 50%; animation: spin 1s linear infinite; display: inline-block; vertical-align: middle; margin-right: 8px;"></div><span style="vertical-align: middle;">Syncing to Cloud...</span>';
-            indicator.style = 'position: fixed; bottom: 20px; right: 20px; background: white; padding: 10px 20px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); font-family: Inter, sans-serif; font-size: 0.9rem; font-weight: 600; color: #5454d4; z-index: 999999; border: 1px solid #e0e7ff; transition: opacity 0.3s ease;';
-            if (document.body) document.body.appendChild(indicator);
-        } else {
-            indicator.style.opacity = '1';
-        }
-    } else {
-        if (indicator) {
-            indicator.style.opacity = '0';
-            setTimeout(() => { if (window.mantiSyncPromises.length === 0 && indicator) indicator.remove(); }, 300);
-        }
+    if (indicator) {
+        indicator.remove();
     }
 }
 
-window.addEventListener('beforeunload', (e) => {
-    if (window.mantiSyncPromises && window.mantiSyncPromises.length > 0) {
-        e.preventDefault();
-        e.returnValue = 'Syncing data to cloud. Please wait...';
-        return 'Syncing data to cloud. Please wait...';
-    }
-});
+// beforeunload sync alert disabled for smooth printing and navigation
 
 Storage.prototype.getItem = function (key) {
     if (key.startsWith('manti_')) {
@@ -201,8 +182,17 @@ Storage.prototype.setItem = function (key, value) {
                 const state = syncLocks.get(key);
                 syncLocks.delete(key);
                 if (state === 'pending') {
-                    // Trigger again because data changed while we were syncing
-                    setTimeout(triggerSync, 500); 
+                    // Prevent infinite retries if backend throws duplicate error
+                    const retries = (window._syncRetryCounts?.get(key) || 0) + 1;
+                    if (!window._syncRetryCounts) window._syncRetryCounts = new Map();
+                    window._syncRetryCounts.set(key, retries);
+                    if (retries <= 2) {
+                        setTimeout(triggerSync, 1000);
+                    } else {
+                        window._syncRetryCounts.delete(key);
+                    }
+                } else if (window._syncRetryCounts) {
+                    window._syncRetryCounts.delete(key);
                 }
             }
         };
@@ -224,13 +214,6 @@ window.awaitPendingSyncs = async function () {
 };
 
 window.navigateAfterSync = async function (url) {
-    const btn = document.activeElement;
-    if (btn && btn.tagName === 'BUTTON') {
-        btn.disabled = true;
-        btn.innerText = 'Syncing to Cloud...';
-    }
-    const timeoutPromise = new Promise(resolve => setTimeout(resolve, 4000));
-    await Promise.race([window.awaitPendingSyncs(), timeoutPromise]);
     window.location.href = url;
 };
 
@@ -385,90 +368,93 @@ window._performSupabaseSync = async function(key, data) {
                 if (error) { console.error("Job Works Sync Error:", error); alert("Failed to save Job Works to Cloud: " + error.message); }
             }
         } else if (key === 'manti_saved_invoices') {
-            const dbInvoices = Object.values(data).map(inv => {
-                let val = inv;
-                if (typeof inv === 'string') {
-                    try {
-                        val = JSON.parse(decodeURIComponent(escape(atob(inv))));
-                    } catch(e) {}
-                }
-                const sub = val.totals?.subtotal || val.subTotal || "0";
-                const tax = val.totals?.taxRate || val.taxRate || "0";
-                const gt = val.totals?.grandTotal || val.grandTotal || "0";
-                return {
-                    invoice_number: val.invoiceData?.invoiceNum || val.inv_no || '',
-                    date: val.invoiceData?.date || val.inv_date || new Date().toISOString().split('T')[0],
-                    customer_data: val.customerData || {
-                        bill_name: val.bill_name, bill_address: val.bill_address, bill_state: val.bill_state, bill_gstin: val.bill_gstin, bill_mobile: val.bill_mobile, bill_email: val.bill_email,
-                        ship_name: val.ship_name, ship_address: val.ship_address, ship_state: val.ship_state, ship_gstin: val.ship_gstin, ship_mobile: val.ship_mobile, ship_email: val.ship_email
-                    },
-                    items: val.items || [],
-                    subtotal: parseFloat(String(sub).replace(/[^0-9.-]+/g, "")) || 0,
-                    tax_rate: parseFloat(String(tax).replace(/[^0-9.-]+/g, "")) || 0,
-                    total_amount: parseFloat(String(gt).replace(/[^0-9.-]+/g, "")) || 0,
-                    payment_status: val.paymentStatus || val.status || 'Unpaid'
-                };
-            });
-            if (dbInvoices.length > 0) {
-                // Safely delete stale invoices (not quotations)
-                const { data: cloudIds } = await window.supabase.from('invoices').select('invoice_number').not('payment_status', 'in', '("Quotation","Quotation_Draft")');
-                if (cloudIds) {
-                    const localIds = new Set(dbInvoices.map(i => i.invoice_number));
-                    const toDelete = cloudIds.filter(c => !localIds.has(c.invoice_number)).map(c => c.invoice_number);
-                    if (toDelete.length > 0) {
-                        for (let i = 0; i < toDelete.length; i += 100) {
-                            const chunk = toDelete.slice(i, i + 100);
-                            await window.supabase.from('invoices').delete().in('invoice_number', chunk);
-                        }
+            const dbInvoices = [];
+            if (data && typeof data === 'object') {
+                Object.entries(data).forEach(([soId, val]) => {
+                    const entries = Array.isArray(val) ? val : [val];
+                    const entry = entries[entries.length - 1];
+                    if (!entry) return;
+                    let valObj = entry;
+                    if (typeof entry === 'string') {
+                        try {
+                            valObj = JSON.parse(decodeURIComponent(escape(atob(entry.trim().replace(/ /g, '+')))));
+                        } catch(e) {}
                     }
+                    if (!valObj || typeof valObj !== 'object') return;
+
+                    const invNum = valObj.inv_no || valObj.invoiceData?.invoiceNum || valObj.invoiceNum || soId || '';
+                    const invDate = valObj.inv_date || valObj.date || valObj.invoiceData?.date || new Date().toISOString().split('T')[0];
+                    const sub = parseFloat(String(valObj.subTotal || valObj.totals?.subtotal || "0").replace(/[^0-9.-]+/g, "")) || 0;
+                    const tax = (parseFloat(String(valObj.cgstTotal || valObj.totals?.cgstTotal || "0").replace(/[^0-9.-]+/g, "")) || 0) + (parseFloat(String(valObj.sgstTotal || valObj.totals?.sgstTotal || "0").replace(/[^0-9.-]+/g, "")) || 0);
+                    const gt  = parseFloat(String(valObj.grandTotal || valObj.totals?.grandTotal || "0").replace(/[^0-9.-]+/g, "")) || 0;
+                    const status = valObj.payment_status || valObj.paymentStatus || valObj.status || 'Unpaid';
+
+                    dbInvoices.push({
+                        invoice_number: String(invNum),
+                        date: String(invDate),
+                        customer_data: valObj.customerData || {
+                            bill_name: valObj.bill_name || '', bill_address: valObj.bill_address || '', bill_state: valObj.bill_state || '', bill_gstin: valObj.bill_gstin || '', bill_mobile: valObj.bill_mobile || '', bill_email: valObj.bill_email || '',
+                            ship_name: valObj.ship_name || '', ship_address: valObj.ship_address || '', ship_state: valObj.ship_state || '', ship_gstin: valObj.ship_gstin || '', ship_mobile: valObj.ship_mobile || '', ship_email: valObj.ship_email || ''
+                        },
+                        items: valObj.items || [],
+                        subtotal: sub,
+                        tax_rate: tax,
+                        total_amount: gt,
+                        payment_status: status
+                    });
+                });
+            }
+
+            if (dbInvoices.length > 0) {
+                const validInvoices = dbInvoices.filter(i => i.invoice_number && i.invoice_number.trim() !== '');
+                if (validInvoices.length > 0) {
+                    const { error } = await window.supabase.from('invoices').upsert(validInvoices, { onConflict: 'invoice_number' });
+                    if (error) { console.error("Invoices Sync Error:", error); }
                 }
-                const { error } = await window.supabase.from('invoices').upsert(dbInvoices, { onConflict: 'invoice_number' });
-                if (error) { console.error("Invoices Sync Error:", error); alert("Failed to save Invoices to Cloud: " + error.message); }
-            } else {
-                await window.supabase.from('invoices').delete().not('payment_status', 'in', '("Quotation","Quotation_Draft")');
             }
         } else if (key === 'manti_saved_quotations') {
-            const dbQuotations = Object.values(data).map(quot => {
-                let val = quot;
-                if (typeof quot === 'string') {
-                    try {
-                        val = JSON.parse(decodeURIComponent(escape(atob(quot))));
-                    } catch(e) {}
-                }
-                const sub = val.totals?.subtotal || val.subTotal || "0";
-                const tax = val.totals?.taxRate || val.taxRate || "0";
-                const gt = val.totals?.grandTotal || val.grandTotal || "0";
-                return {
-                    invoice_number: val.quotationData?.quotNum || val.inv_no || '',
-                    date: val.quotationData?.date || val.inv_date || new Date().toISOString().split('T')[0],
-                    customer_data: val.customerData || {
-                        bill_name: val.bill_name, bill_address: val.bill_address, bill_state: val.bill_state, bill_gstin: val.bill_gstin, bill_mobile: val.bill_mobile, bill_email: val.bill_email,
-                        ship_name: val.ship_name, ship_address: val.ship_address, ship_state: val.ship_state, ship_gstin: val.ship_gstin, ship_mobile: val.ship_mobile, ship_email: val.ship_email
-                    },
-                    items: val.items || [],
-                    subtotal: parseFloat(String(sub).replace(/[^0-9.-]+/g, "")) || 0,
-                    tax_rate: parseFloat(String(tax).replace(/[^0-9.-]+/g, "")) || 0,
-                    total_amount: parseFloat(String(gt).replace(/[^0-9.-]+/g, "")) || 0,
-                    payment_status: val.status || 'Quotation'
-                };
-            });
-            if (dbQuotations.length > 0) {
-                // Safely delete stale quotations
-                const { data: cloudIds } = await window.supabase.from('invoices').select('invoice_number').in('payment_status', ['Quotation', 'Quotation_Draft']);
-                if (cloudIds) {
-                    const localIds = new Set(dbQuotations.map(q => q.invoice_number));
-                    const toDelete = cloudIds.filter(c => !localIds.has(c.invoice_number)).map(c => c.invoice_number);
-                    if (toDelete.length > 0) {
-                        for (let i = 0; i < toDelete.length; i += 100) {
-                            const chunk = toDelete.slice(i, i + 100);
-                            await window.supabase.from('invoices').delete().in('invoice_number', chunk);
-                        }
+            const dbQuotations = [];
+            if (data && typeof data === 'object') {
+                Object.entries(data).forEach(([soId, val]) => {
+                    const entries = Array.isArray(val) ? val : [val];
+                    const entry = entries[entries.length - 1];
+                    if (!entry) return;
+                    let valObj = entry;
+                    if (typeof entry === 'string') {
+                        try {
+                            valObj = JSON.parse(decodeURIComponent(escape(atob(entry.trim().replace(/ /g, '+')))));
+                        } catch(e) {}
                     }
+                    if (!valObj || typeof valObj !== 'object') return;
+
+                    const quotNum = valObj.inv_no || valObj.quotationData?.quotNum || valObj.invoiceNum || soId || '';
+                    const quotDate = valObj.inv_date || valObj.date || valObj.quotationData?.date || new Date().toISOString().split('T')[0];
+                    const sub = parseFloat(String(valObj.subTotal || valObj.totals?.subtotal || "0").replace(/[^0-9.-]+/g, "")) || 0;
+                    const tax = (parseFloat(String(valObj.cgstTotal || valObj.totals?.cgstTotal || "0").replace(/[^0-9.-]+/g, "")) || 0) + (parseFloat(String(valObj.sgstTotal || valObj.totals?.sgstTotal || "0").replace(/[^0-9.-]+/g, "")) || 0);
+                    const gt  = parseFloat(String(valObj.grandTotal || valObj.totals?.grandTotal || "0").replace(/[^0-9.-]+/g, "")) || 0;
+
+                    dbQuotations.push({
+                        invoice_number: String(quotNum),
+                        date: String(quotDate),
+                        customer_data: valObj.customerData || {
+                            bill_name: valObj.bill_name || '', bill_address: valObj.bill_address || '', bill_state: valObj.bill_state || '', bill_gstin: valObj.bill_gstin || '', bill_mobile: valObj.bill_mobile || '', bill_email: valObj.bill_email || '',
+                            ship_name: valObj.ship_name || '', ship_address: valObj.ship_address || '', ship_state: valObj.ship_state || '', ship_gstin: valObj.ship_gstin || '', ship_mobile: valObj.ship_mobile || '', ship_email: valObj.ship_email || ''
+                        },
+                        items: valObj.items || [],
+                        subtotal: sub,
+                        tax_rate: tax,
+                        total_amount: gt,
+                        payment_status: 'Quotation'
+                    });
+                });
+            }
+
+            if (dbQuotations.length > 0) {
+                const validQuotations = dbQuotations.filter(q => q.invoice_number && q.invoice_number.trim() !== '');
+                if (validQuotations.length > 0) {
+                    const { error } = await window.supabase.from('invoices').upsert(validQuotations, { onConflict: 'invoice_number' });
+                    if (error) { console.error("Quotations Sync Error:", error); }
                 }
-                const { error } = await window.supabase.from('invoices').upsert(dbQuotations, { onConflict: 'invoice_number' });
-                if (error) { console.error("Quotations Sync Error:", error); alert("Failed to save Quotations to Cloud: " + error.message); }
-            } else {
-                await window.supabase.from('invoices').delete().in('payment_status', ['Quotation', 'Quotation_Draft']);
             }
         } else if (key === 'manti_vendor_kyc_records') {
             const dbVendors = data.map(v => ({
