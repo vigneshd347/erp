@@ -413,8 +413,17 @@
                 <div class="form-grid">
                     <!-- Customer Details Section -->
                     <section class="form-section">
-                        <h3><i data-lucide="user" style="width: 18px; color: var(--accent);"></i> Customer Details</h3>
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 18px; border-bottom: 2px solid var(--accent-light); padding-bottom: 8px;">
+                            <h3 style="margin: 0; border: none; padding: 0;"><i data-lucide="user" style="width: 18px; color: var(--accent);"></i> Customer Details</h3>
+                            <a href="vendor-kyc.html" target="_blank" style="font-size: 0.76rem; font-weight: 600; color: var(--accent); text-decoration: none; white-space: nowrap;" title="Open Vendor KYC Database">Vendor KYC ↗</a>
+                        </div>
                         <div class="field-group">
+                            <div>
+                                <label for="vendor-kyc-select">Link Existing Vendor KYC</label>
+                                <select id="vendor-kyc-select">
+                                    <option value="">-- New / Type Customer Below --</option>
+                                </select>
+                            </div>
                             <div>
                                 <label for="cust-name">Customer Name *</label>
                                 <input type="text" id="cust-name" list="vendor-kyc-datalist" placeholder="Enter Full Name" required autocomplete="off">
@@ -624,33 +633,70 @@
         // Set default order date to today
         document.getElementById('order-date').valueAsDate = new Date();
 
-        // Increment order id MANOR-xxxx & load Vendor KYC datalist
+        // Increment order id MANOR-xxxx & load Vendor KYC dropdown/datalist
+        const vendorKycSelect = document.getElementById('vendor-kyc-select');
+        const custNameInput = document.getElementById('cust-name');
+
+        function applyVendorToCustomerFields(v) {
+            if (!v) return;
+            document.getElementById('cust-name').value = v.name || '';
+            document.getElementById('cust-mobile').value = v.mobile || '';
+            document.getElementById('cust-email').value = v.email || '';
+            document.getElementById('cust-address').value = v.address || '';
+            if (vendorKycSelect && v.id) vendorKycSelect.value = v.id;
+        }
+
         function populateVendorDatalist() {
             const dl = document.getElementById('vendor-kyc-datalist');
-            if (!dl) return;
             const vendors = JSON.parse(localStorage.getItem('manti_vendor_kyc_records') || '[]')
                 .filter(v => v && typeof v === 'object' && v.name);
-            dl.innerHTML = '';
-            vendors.forEach(v => {
-                const opt = document.createElement('option');
-                opt.value = v.name;
-                if (v.mobile) opt.label = v.mobile;
-                dl.appendChild(opt);
+            if (dl) {
+                dl.innerHTML = '';
+                vendors.forEach(v => {
+                    const opt = document.createElement('option');
+                    opt.value = v.name;
+                    if (v.mobile) opt.label = v.mobile;
+                    dl.appendChild(opt);
+                });
+            }
+            if (vendorKycSelect) {
+                const prevVal = vendorKycSelect.value;
+                vendorKycSelect.innerHTML = '<option value="">-- New / Type Customer Below --</option>';
+                vendors.forEach(v => {
+                    const opt = document.createElement('option');
+                    opt.value = v.id || v.name;
+                    opt.textContent = `${v.id ? v.id + ' - ' : ''}${v.name}${v.mobile ? ' (' + v.mobile + ')' : ''}`;
+                    vendorKycSelect.appendChild(opt);
+                });
+                if (prevVal) vendorKycSelect.value = prevVal;
+            }
+
+            // Pre-select if ?vendor=<id> is passed
+            const urlVendorId = new URLSearchParams(window.location.search).get('vendor');
+            if (urlVendorId) {
+                const found = vendors.find(v => v.id === urlVendorId);
+                if (found) applyVendorToCustomerFields(found);
+            }
+        }
+
+        if (vendorKycSelect) {
+            vendorKycSelect.addEventListener('change', () => {
+                const selectedId = vendorKycSelect.value;
+                if (!selectedId) return;
+                const vendors = JSON.parse(localStorage.getItem('manti_vendor_kyc_records') || '[]')
+                    .filter(v => v && typeof v === 'object');
+                const matched = vendors.find(v => (v.id || v.name) === selectedId);
+                if (matched) applyVendorToCustomerFields(matched);
             });
         }
 
-        const custNameInput = document.getElementById('cust-name');
         custNameInput.addEventListener('change', () => {
             const val = custNameInput.value.trim().toLowerCase();
             if (!val) return;
             const vendors = JSON.parse(localStorage.getItem('manti_vendor_kyc_records') || '[]')
                 .filter(v => v && typeof v === 'object' && v.name);
             const matched = vendors.find(v => v.name.trim().toLowerCase() === val);
-            if (matched) {
-                if (matched.mobile) document.getElementById('cust-mobile').value = matched.mobile;
-                if (matched.email) document.getElementById('cust-email').value = matched.email;
-                if (matched.address) document.getElementById('cust-address').value = matched.address;
-            }
+            if (matched) applyVendorToCustomerFields(matched);
         });
 
         document.addEventListener('CloudDataLoaded', () => {
@@ -1169,14 +1215,69 @@
                 console.error("PDF upload failed:", err);
             }
 
-            // 3. Save Order Object
+            // 3. Add/Update Customer Details in Vendor KYC (manti_vendor_kyc_records) & link vendorId
+            let linkedVendorId = vendorKycSelect ? vendorKycSelect.value : '';
+            try {
+                const vendorRecords = JSON.parse(localStorage.getItem('manti_vendor_kyc_records') || '[]')
+                    .filter(r => r && typeof r === 'object' && !Array.isArray(r));
+                const normName = (custName || '').trim().toLowerCase();
+                const normMobile = (custMobile || '').replace(/\D/g, '');
+                const existingIdx = vendorRecords.findIndex(v => {
+                    if (linkedVendorId && v.id === linkedVendorId) return true;
+                    const vMob = (v.mobile || '').replace(/\D/g, '');
+                    const vName = (v.name || '').trim().toLowerCase();
+                    return (normMobile && vMob && vMob === normMobile) || (normName && vName === normName);
+                });
+
+                if (existingIdx !== -1) {
+                    const existing = vendorRecords[existingIdx];
+                    linkedVendorId = existing.id || linkedVendorId;
+                    if (custName.trim()) existing.name = custName.trim();
+                    if (custMobile.trim()) existing.mobile = custMobile.trim();
+                    if (custEmail.trim()) existing.email = custEmail.trim();
+                    if (custAddress.trim()) existing.address = custAddress.trim();
+                } else {
+                    let maxId = 0;
+                    vendorRecords.forEach(rec => {
+                        if (rec.id && typeof rec.id === 'string' && rec.id.startsWith('MJA-')) {
+                            const num = parseInt(rec.id.replace('MJA-', ''), 10);
+                            if (!isNaN(num) && num > maxId) maxId = num;
+                        }
+                    });
+                    linkedVendorId = 'MJA-' + String(maxId + 1).padStart(4, '0');
+                    vendorRecords.unshift({
+                        date: orderDate || new Date().toISOString().split('T')[0],
+                        id: linkedVendorId,
+                        name: custName.trim(),
+                        mobile: custMobile.trim(),
+                        email: (custEmail || '').trim(),
+                        gst: '',
+                        pan: '',
+                        msme: '',
+                        pin: '',
+                        address: (custAddress || '').trim()
+                    });
+                }
+
+                if (window.syncKeyToSupabase) {
+                    await window.syncKeyToSupabase('manti_vendor_kyc_records', vendorRecords);
+                } else {
+                    localStorage.setItem('manti_vendor_kyc_records', JSON.stringify(vendorRecords));
+                }
+            } catch (kycErr) {
+                console.error("Vendor KYC auto-save failed:", kycErr);
+            }
+
+            // 4. Save Order Object
             loaderText.textContent = "Saving order record...";
             const newOrder = {
                 id: orderId,
                 type: 'Customer Order',
                 date: orderDate,
                 deliveryDate: deliveryDate,
+                vendorId: linkedVendorId,
                 customerDetails: {
+                    vendorId: linkedVendorId,
                     name: custName,
                     mobile: custMobile,
                     email: custEmail,
@@ -1204,56 +1305,6 @@
                 await window.syncKeyToSupabase('manti_customer_orders', existingOrders);
             } else {
                 localStorage.setItem('manti_customer_orders', JSON.stringify(existingOrders));
-            }
-
-            // 4. Add/Update Customer Details in Vendor KYC (manti_vendor_kyc_records)
-            try {
-                const vendorRecords = JSON.parse(localStorage.getItem('manti_vendor_kyc_records') || '[]')
-                    .filter(r => r && typeof r === 'object' && !Array.isArray(r));
-                const normName = (custName || '').trim().toLowerCase();
-                const normMobile = (custMobile || '').replace(/\D/g, '');
-                const existingIdx = vendorRecords.findIndex(v => {
-                    const vMob = (v.mobile || '').replace(/\D/g, '');
-                    const vName = (v.name || '').trim().toLowerCase();
-                    return (normMobile && vMob && vMob === normMobile) || (normName && vName === normName);
-                });
-
-                if (existingIdx !== -1) {
-                    const existing = vendorRecords[existingIdx];
-                    if (custName.trim()) existing.name = custName.trim();
-                    if (custMobile.trim()) existing.mobile = custMobile.trim();
-                    if (custEmail.trim()) existing.email = custEmail.trim();
-                    if (custAddress.trim()) existing.address = custAddress.trim();
-                } else {
-                    let maxId = 0;
-                    vendorRecords.forEach(rec => {
-                        if (rec.id && typeof rec.id === 'string' && rec.id.startsWith('MJA-')) {
-                            const num = parseInt(rec.id.replace('MJA-', ''), 10);
-                            if (!isNaN(num) && num > maxId) maxId = num;
-                        }
-                    });
-                    const newVendorId = 'MJA-' + String(maxId + 1).padStart(4, '0');
-                    vendorRecords.unshift({
-                        date: orderDate || new Date().toISOString().split('T')[0],
-                        id: newVendorId,
-                        name: custName.trim(),
-                        mobile: custMobile.trim(),
-                        email: (custEmail || '').trim(),
-                        gst: '',
-                        pan: '',
-                        msme: '',
-                        pin: '',
-                        address: (custAddress || '').trim()
-                    });
-                }
-
-                if (window.syncKeyToSupabase) {
-                    await window.syncKeyToSupabase('manti_vendor_kyc_records', vendorRecords);
-                } else {
-                    localStorage.setItem('manti_vendor_kyc_records', JSON.stringify(vendorRecords));
-                }
-            } catch (kycErr) {
-                console.error("Vendor KYC auto-save failed:", kycErr);
             }
 
             if (window.awaitPendingSyncs) {

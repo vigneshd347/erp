@@ -15,8 +15,8 @@
     <script src="https://unpkg.com/lucide@latest"></script>
     <!-- Supabase Cloud Sync -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="seed_data.js?v=1002"></script>
-    <script src="supabase.js?v=1002"></script>
+    <script src="seed_data.js?v=1003"></script>
+    <script src="supabase.js?v=1003"></script>
 </head>
 
 <body>
@@ -79,8 +79,8 @@
                         <section class="form-section">
                             <h3>Registration IDs</h3>
                             <div class="field-group">
-                                <input type="text" id="v-gst" placeholder="GSTIN Number" required>
-                                <input type="text" id="v-pan" placeholder="PAN Number" required>
+                                <input type="text" id="v-gst" placeholder="GSTIN Number (Optional)">
+                                <input type="text" id="v-pan" placeholder="PAN Number (Optional)">
                                 <input type="text" id="v-msme" placeholder="Udyam / MSME Number (Optional)">
                             </div>
                         </section>
@@ -110,7 +110,8 @@
                             <th>Mobile</th>
                             <th>GST / PAN</th>
                             <th>City / PIN</th>
-                            <th width="80">Action</th>
+                            <th>Customer Orders</th>
+                            <th width="140">Action</th>
                         </tr>
                     </thead>
                     <tbody id="vendors-body">
@@ -166,9 +167,11 @@
             function renderTable() {
                 tbody.innerHTML = '';
                 if (records.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="7" style="text-align: center; padding: 20px;">No registered vendors found.</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="8" style="text-align: center; padding: 20px;">No registered vendors found.</td></tr>';
                     return;
                 }
+
+                const custOrders = JSON.parse(localStorage.getItem('manti_customer_orders') || '[]');
 
                 records.forEach((rec, index) => {
                     const tr = document.createElement('tr');
@@ -179,6 +182,17 @@
                     const kycInfo = gstPanDetails.length > 0 ? gstPanDetails.join('<br>') : '-';
 
                     const pinInfo = rec.pin || '-';
+                    const recMob = (rec.mobile || '').replace(/\D/g, '');
+                    const recName = (rec.name || '').trim().toLowerCase();
+                    const linkedOrders = custOrders.filter(o => {
+                        const oVid = o.vendorId || o.customerDetails?.vendorId || '';
+                        const oMob = (o.customerDetails?.mobile || '').replace(/\D/g, '');
+                        const oName = (o.customerDetails?.name || '').trim().toLowerCase();
+                        return (rec.id && oVid === rec.id) || (recMob && oMob && oMob === recMob) || (recName && oName === recName);
+                    });
+                    const ordersCell = linkedOrders.length > 0
+                        ? `<a href="reports.html?report=customer-orders" style="display:inline-block;padding:3px 9px;border-radius:20px;font-size:0.75rem;font-weight:700;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;text-decoration:none;">${linkedOrders.length} Order${linkedOrders.length > 1 ? 's' : ''}</a>`
+                        : '<span style="color:#9ca3af;font-size:0.8rem;">0</span>';
 
                     tr.innerHTML = `
                         <td style="font-weight: 700; color: var(--primary);">${rec.id}</td>
@@ -187,7 +201,9 @@
                         <td style="font-weight: 600;">${rec.mobile}</td>
                         <td><span style="font-size: 0.85rem;">${kycInfo}</span></td>
                         <td>${pinInfo}</td>
-                        <td style="display: flex; gap: 10px; align-items: center; justify-content: center;">
+                        <td style="text-align: center;">${ordersCell}</td>
+                        <td style="display: flex; gap: 8px; align-items: center; justify-content: center;">
+                            <a href="customer-order.html?vendor=${encodeURIComponent(rec.id || '')}" title="Create Customer Order for this KYC" style="font-size:0.72rem;background:#eef2ff;color:#4338ca;padding:4px 8px;border-radius:4px;border:1px solid #c7d2fe;font-weight:700;text-decoration:none;white-space:nowrap;">+ Order</a>
                             <button onclick="editRecord(${index})" class="btn-edit" title="Edit">
                                 <svg viewBox="0 0 512 512"><path d="M410.3 231l11.3-11.3-33.9-33.9-62.1-62.1L291.7 89.8l-11.3 11.3-22.6 22.6L58.6 322.9c-10.4 10.4-18 23.3-22.2 37.4L1 480.7c-2.5 8.4-.2 17.5 6.1 23.7s15.3 8.5 23.7 6.1l120.3-35.4c14.1-4.2 27-11.8 37.4-22.2L387.7 253.7 410.3 231zM160 399.4l-9.1 22.7c-4 3.1-8.5 5.4-13.3 6.9L59.4 452l23-78.1c1.4-4.9 3.8-9.4 6.9-13.3l22.7-9.1v32c0 8.8 7.2 16 16 16h32zM362.7 18.7L348.3 33.2 325.7 55.8 314.3 67.1l33.9 33.9 62.1 62.1 33.9 33.9 11.3-11.3 22.6-22.6 14.5-14.5c25-25 25-65.5 0-90.5L453.3 18.7c-25-25-65.5-25-90.5 0zm-47.4 168l-144 144c-6.2 6.2-16.4 6.2-22.6 0s-6.2-16.4 0-22.6l144-144c6.2-6.2 16.4-6.2 22.6 0s6.2 16.4 0 22.6z"></path></svg>
                             </button>
@@ -296,6 +312,14 @@
             });
 
             renderTable();
+            const searchQuery = new URLSearchParams(window.location.search).get('search');
+            if (searchQuery) {
+                const searchInput = document.getElementById('search-vendor');
+                if (searchInput) {
+                    searchInput.value = searchQuery;
+                    if (typeof filterTable === 'function') filterTable('search-vendor', 'vendors-table');
+                }
+            }
             if (window.lucide && window.lucide.createIcons) lucide.createIcons();
         });
     </script>

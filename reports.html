@@ -3244,7 +3244,9 @@
                                     <td style="padding:13px 14px;color:#374151;">${o.date}</td>
                                     <td style="padding:13px 14px;color:#374151;">${o.deliveryDate ? `<span style="background:#fef9c3;color:#92400e;border-radius:4px;padding:2px 7px;font-size:0.8rem;font-weight:600;">${o.deliveryDate}</span>` : '<span style="color:#d1d5db;">—</span>'}</td>
                                     <td style="padding:13px 14px;text-align:center;"><span style="display:inline-block;padding:2px 9px;border-radius:20px;font-size:0.75rem;font-weight:700;white-space:nowrap;${longDaysStyle}">${longDaysLabel}</span></td>
-                                    <td style="padding:13px 14px;font-weight:600;color:#1f2937;">${o.customerDetails?.name || '\u2014'}</td>
+                                    <td style="padding:13px 14px;font-weight:600;color:#1f2937;">
+                                        ${o.customerDetails?.name ? `<a href="vendor-kyc.html?search=${encodeURIComponent(o.customerDetails.vendorId || o.vendorId || o.customerDetails.mobile || o.customerDetails.name)}" onclick="event.stopPropagation();" style="color:#1f2937;text-decoration:underline;text-decoration-color:#cbd5e1;" title="View in Vendor KYC">${o.customerDetails.name}</a>` : '\u2014'}
+                                    </td>
                                     <td style="padding:13px 14px;color:#374151;">${o.customerDetails?.mobile || '\u2014'}</td>
                                     <td style="padding:13px 14px;color:#374151;">${o.product} ${o.size ? '(' + o.size + ')' : ''}</td>
                                     <td style="padding:13px 14px;text-align:center;font-weight:700;color:#1f2937;">${qty}</td>
