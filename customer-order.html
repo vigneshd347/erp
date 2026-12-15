@@ -236,6 +236,11 @@
             border-color: #64748b;
             color: #334155;
         }
+        .purity-pill.five-metal:has(input:checked) {
+            background: #ffedd5;
+            border-color: #c2410c;
+            color: #9a3412;
+        }
 
         /* Loader Overlay */
         .loader-overlay {
@@ -412,7 +417,8 @@
                         <div class="field-group">
                             <div>
                                 <label for="cust-name">Customer Name *</label>
-                                <input type="text" id="cust-name" placeholder="Enter Full Name" required>
+                                <input type="text" id="cust-name" list="vendor-kyc-datalist" placeholder="Enter Full Name" required autocomplete="off">
+                                <datalist id="vendor-kyc-datalist"></datalist>
                             </div>
                             <div>
                                 <label for="cust-mobile">Mobile Number *</label>
@@ -490,6 +496,10 @@
                                         <label class="purity-pill" id="pill-silver">
                                             <input type="radio" name="metal-type" value="Silver" id="metal-silver">
                                             🥈 Silver
+                                        </label>
+                                        <label class="purity-pill" id="pill-five-metal">
+                                            <input type="radio" name="metal-type" value="Five Metal" id="metal-five-metal">
+                                            🥉 Five Metal
                                         </label>
                                     </div>
                                 </div>
@@ -614,13 +624,43 @@
         // Set default order date to today
         document.getElementById('order-date').valueAsDate = new Date();
 
-        // Increment order id MANOR-xxxx
+        // Increment order id MANOR-xxxx & load Vendor KYC datalist
+        function populateVendorDatalist() {
+            const dl = document.getElementById('vendor-kyc-datalist');
+            if (!dl) return;
+            const vendors = JSON.parse(localStorage.getItem('manti_vendor_kyc_records') || '[]')
+                .filter(v => v && typeof v === 'object' && v.name);
+            dl.innerHTML = '';
+            vendors.forEach(v => {
+                const opt = document.createElement('option');
+                opt.value = v.name;
+                if (v.mobile) opt.label = v.mobile;
+                dl.appendChild(opt);
+            });
+        }
+
+        const custNameInput = document.getElementById('cust-name');
+        custNameInput.addEventListener('change', () => {
+            const val = custNameInput.value.trim().toLowerCase();
+            if (!val) return;
+            const vendors = JSON.parse(localStorage.getItem('manti_vendor_kyc_records') || '[]')
+                .filter(v => v && typeof v === 'object' && v.name);
+            const matched = vendors.find(v => v.name.trim().toLowerCase() === val);
+            if (matched) {
+                if (matched.mobile) document.getElementById('cust-mobile').value = matched.mobile;
+                if (matched.email) document.getElementById('cust-email').value = matched.email;
+                if (matched.address) document.getElementById('cust-address').value = matched.address;
+            }
+        });
+
         document.addEventListener('CloudDataLoaded', () => {
             generateOrderNumber();
+            populateVendorDatalist();
         });
         // Fallback if event already fired
         if (window.isCloudDataLoaded) {
             generateOrderNumber();
+            populateVendorDatalist();
         }
 
         function generateOrderNumber() {
@@ -661,8 +701,9 @@
 
         // ===== Metal Type & Purity Logic =====
         const METAL_PURITIES = {
-            Gold:   [{ label: '22 Kt', value: '22kt' }, { label: '18 Kt', value: '18kt' }],
-            Silver: [{ label: '925 (Sterling)', value: '925' }, { label: '800', value: '800' }]
+            Gold:         [{ label: '22 Kt', value: '22kt' }, { label: '18 Kt', value: '18kt' }],
+            Silver:       [{ label: '925 (Sterling)', value: '925' }, { label: '800', value: '800' }],
+            'Five Metal': []
         };
 
         function renderPurityPills(metal) {
@@ -670,9 +711,14 @@
             const pillsDiv  = document.getElementById('purity-pills');
             pillsDiv.innerHTML = '';
             const purities = METAL_PURITIES[metal] || [];
+            if (purities.length === 0) {
+                container.style.display = 'none';
+                return;
+            }
+            const metalClass = metal.toLowerCase().replace(/\s+/g, '-');
             purities.forEach((p, i) => {
                 const lbl = document.createElement('label');
-                lbl.className = `purity-pill ${metal.toLowerCase()}`;
+                lbl.className = `purity-pill ${metalClass}`;
                 lbl.innerHTML = `
                     <input type="radio" name="metal-purity" value="${p.value}" ${i === 0 ? 'required' : ''}>
                     ${p.label}
@@ -690,9 +736,9 @@
                 renderPurityPills(radio.value);
                 // Update pill highlight
                 document.querySelectorAll('#metal-type-pills .purity-pill').forEach(p => {
-                    p.classList.remove('gold', 'silver');
+                    p.classList.remove('gold', 'silver', 'five-metal');
                 });
-                radio.closest('.purity-pill').classList.add(radio.value.toLowerCase());
+                radio.closest('.purity-pill').classList.add(radio.value.toLowerCase().replace(/\s+/g, '-'));
             });
         });
 
@@ -737,6 +783,8 @@
             } else if (metalType === 'Silver') {
                 if (purity === '925') ratePerGram = parseFloat(rates.silver925 || rates.silver) || 100;
                 else if (purity === '800') ratePerGram = parseFloat(rates.silver800 || rates.silver) || 85;
+            } else if (metalType === 'Five Metal') {
+                ratePerGram = parseFloat(rates.fiveMetal || rates.copper) || 20;
             }
 
             const pctVal = parseFloat(mcPercent.value) || 0;
@@ -889,10 +937,10 @@
             const estVal = parseFloat(estValue.value) || 0;
 
             if (!metalType) {
-                alert('Please select a Metal Type (Gold or Silver).');
+                alert('Please select a Metal Type (Gold, Silver, or Five Metal).');
                 return;
             }
-            if (!metalPurity) {
+            if ((METAL_PURITIES[metalType] || []).length > 0 && !metalPurity) {
                 alert('Please select a Purity for the selected metal.');
                 return;
             }
@@ -1157,6 +1205,57 @@
             } else {
                 localStorage.setItem('manti_customer_orders', JSON.stringify(existingOrders));
             }
+
+            // 4. Add/Update Customer Details in Vendor KYC (manti_vendor_kyc_records)
+            try {
+                const vendorRecords = JSON.parse(localStorage.getItem('manti_vendor_kyc_records') || '[]')
+                    .filter(r => r && typeof r === 'object' && !Array.isArray(r));
+                const normName = (custName || '').trim().toLowerCase();
+                const normMobile = (custMobile || '').replace(/\D/g, '');
+                const existingIdx = vendorRecords.findIndex(v => {
+                    const vMob = (v.mobile || '').replace(/\D/g, '');
+                    const vName = (v.name || '').trim().toLowerCase();
+                    return (normMobile && vMob && vMob === normMobile) || (normName && vName === normName);
+                });
+
+                if (existingIdx !== -1) {
+                    const existing = vendorRecords[existingIdx];
+                    if (custName.trim()) existing.name = custName.trim();
+                    if (custMobile.trim()) existing.mobile = custMobile.trim();
+                    if (custEmail.trim()) existing.email = custEmail.trim();
+                    if (custAddress.trim()) existing.address = custAddress.trim();
+                } else {
+                    let maxId = 0;
+                    vendorRecords.forEach(rec => {
+                        if (rec.id && typeof rec.id === 'string' && rec.id.startsWith('MJA-')) {
+                            const num = parseInt(rec.id.replace('MJA-', ''), 10);
+                            if (!isNaN(num) && num > maxId) maxId = num;
+                        }
+                    });
+                    const newVendorId = 'MJA-' + String(maxId + 1).padStart(4, '0');
+                    vendorRecords.unshift({
+                        date: orderDate || new Date().toISOString().split('T')[0],
+                        id: newVendorId,
+                        name: custName.trim(),
+                        mobile: custMobile.trim(),
+                        email: (custEmail || '').trim(),
+                        gst: '',
+                        pan: '',
+                        msme: '',
+                        pin: '',
+                        address: (custAddress || '').trim()
+                    });
+                }
+
+                if (window.syncKeyToSupabase) {
+                    await window.syncKeyToSupabase('manti_vendor_kyc_records', vendorRecords);
+                } else {
+                    localStorage.setItem('manti_vendor_kyc_records', JSON.stringify(vendorRecords));
+                }
+            } catch (kycErr) {
+                console.error("Vendor KYC auto-save failed:", kycErr);
+            }
+
             if (window.awaitPendingSyncs) {
                 await window.awaitPendingSyncs();
             }
