@@ -95,6 +95,35 @@ window.migrateDataToSupabase = async function () {
 window.ERP_MEMORY = new Map();
 window.mantiSyncPromises = [];
 const syncLocks = new Map(); // Prevent overlapping syncs for the same key
+window._mantiPageUnloading = false;
+if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', () => { window._mantiPageUnloading = true; });
+    window.addEventListener('beforeunload', () => { window._mantiPageUnloading = true; });
+}
+
+function _isTransientNetworkError(err) {
+    const msg = String(err?.message || err || '');
+    return /load failed|failed to fetch|networkerror|network request failed|abort|timed out|timeout/i.test(msg);
+}
+
+async function _supabaseRetry(fn, maxRetries = 3) {
+    let lastRes = null;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        try {
+            lastRes = await fn();
+            if (!lastRes || !lastRes.error || !_isTransientNetworkError(lastRes.error) || attempt === maxRetries || window._mantiPageUnloading) {
+                return lastRes;
+            }
+        } catch (e) {
+            lastRes = { data: null, error: e };
+            if (!_isTransientNetworkError(e) || attempt === maxRetries || window._mantiPageUnloading) {
+                return lastRes;
+            }
+        }
+        await new Promise(r => setTimeout(r, 400 * Math.pow(2, attempt)));
+    }
+    return lastRes;
+}
 
 // Must be declared FIRST before any code that calls them
 const originalGetItem = Storage.prototype.getItem;
@@ -158,7 +187,7 @@ window.updateLocalMemoryOnly = function (key, strVal) {
 };
 
 Storage.prototype.setItem = function (key, value) {
-    if (key === 'manti_cloud_migrated' || key === 'manti_active_driver_session' || key.startsWith('manti_scroll_') || key.startsWith('manti_val_')) {
+    if (key === 'manti_cloud_migrated' || key === 'manti_active_driver_session' || key === 'manti_last_report' || key.startsWith('manti_scroll_') || key.startsWith('manti_val_')) {
         return originalSetItem.call(this, key, value);
     }
     if (key.startsWith('manti_')) {
@@ -216,10 +245,13 @@ Storage.prototype.setItem = function (key, value) {
 };
 
 window.awaitPendingSyncs = async function () {
-    if (window.mantiSyncPromises.length > 0) {
+    if (window.mantiSyncPromises.length > 0 || syncLocks.size > 0) {
         document.body.style.opacity = '0.5';
         document.body.style.pointerEvents = 'none';
-        try { await Promise.allSettled(window.mantiSyncPromises); } catch (e) { }
+        while (window.mantiSyncPromises.length > 0) {
+            const snapshot = [...window.mantiSyncPromises];
+            try { await Promise.allSettled(snapshot); } catch (e) { }
+        }
         document.body.style.opacity = '1';
         document.body.style.pointerEvents = 'auto';
     }
@@ -234,10 +266,13 @@ window.syncKeyToSupabase = async function(key, data) {
     if (!data) return;
     try {
         localStorage.setItem(key, JSON.stringify(data));
+        if (window.mantiSyncPromises.length > 0) {
+            await Promise.allSettled([...window.mantiSyncPromises]);
+        }
     } catch(e) {
         console.error("Manual sync interception error:", e);
     }
-};;
+};
 
 // Map Local Data to SQL Schema and Upload
 window._performSupabaseSync = async function(key, data) {
@@ -299,6 +334,7 @@ window._performSupabaseSync = async function(key, data) {
                 await window.supabase.from('orders').delete().not('type', 'eq', 'Customer Order');
             }
         } else if (key === 'manti_customer_orders') {
+            if (!window.supabase) return;
             const seenCustOrders = new Set();
             const dbOrders = [];
             data.forEach(o => {
@@ -327,7 +363,7 @@ window._performSupabaseSync = async function(key, data) {
                 dbOrders.push({
                     order_number: orderNum,
                     type: 'Customer Order',
-                    date: o.date,
+                    date: o.date || new Date().toISOString().split('T')[0],
                     due_date: o.deliveryDate || null,
                     customer_name: o.customerDetails?.name || '',
                     vendor_id: '',
@@ -342,21 +378,38 @@ window._performSupabaseSync = async function(key, data) {
             });
             if (dbOrders.length > 0) {
                 // Safely delete stale customer orders from the cloud database
-                const { data: cloudIds } = await window.supabase.from('orders').select('order_number').eq('type', 'Customer Order');
+                const { data: cloudIds } = await _supabaseRetry(() =>
+                    window.supabase.from('orders').select('order_number').eq('type', 'Customer Order')
+                );
                 if (cloudIds) {
                     const localIds = new Set(dbOrders.map(o => o.order_number));
                     const toDelete = cloudIds.filter(c => !localIds.has(c.order_number)).map(c => c.order_number);
                     if (toDelete.length > 0) {
                         for (let i = 0; i < toDelete.length; i += 100) {
                             const chunk = toDelete.slice(i, i + 100);
-                            await window.supabase.from('orders').delete().in('order_number', chunk);
+                            await _supabaseRetry(() => window.supabase.from('orders').delete().in('order_number', chunk));
                         }
                     }
                 }
-                const { error } = await window.supabase.from('orders').upsert(dbOrders, { onConflict: 'order_number' });
-                if (error) { console.error("Customer Orders Sync Error:", error); alert("Failed to save Customer Orders to Cloud: " + error.message); }
+                let upsertError = null;
+                for (let i = 0; i < dbOrders.length; i += 50) {
+                    const chunk = dbOrders.slice(i, i + 50);
+                    const { error } = await _supabaseRetry(() =>
+                        window.supabase.from('orders').upsert(chunk, { onConflict: 'order_number' })
+                    );
+                    if (error) {
+                        upsertError = error;
+                        break;
+                    }
+                }
+                if (upsertError) {
+                    console.error("Customer Orders Sync Error:", upsertError);
+                    if (!window._mantiPageUnloading && navigator.onLine !== false) {
+                        alert("Failed to save Customer Orders to Cloud: " + (upsertError.message || upsertError));
+                    }
+                }
             } else {
-                await window.supabase.from('orders').delete().eq('type', 'Customer Order');
+                await _supabaseRetry(() => window.supabase.from('orders').delete().eq('type', 'Customer Order'));
             }
         } else if (key === 'manti_jobwork_records') {
             const dbJobs = data.map(j => ({
