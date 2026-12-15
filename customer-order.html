@@ -445,26 +445,37 @@
                             </div>
                             <div class="field-row">
                                 <div>
-                                    <label for="delivery-date">Delivery Date *</label>
-                                    <input type="date" id="delivery-date" required title="Expected Delivery Date" style="border-color: var(--accent);">
+                                    <label for="delivery-date">Due Date *</label>
+                                    <input type="date" id="delivery-date" required title="Expected Due Date" style="border-color: var(--accent);">
                                 </div>
                                 <div style="display:flex; align-items:flex-end;">
-                                    <span style="font-size:0.78rem; color:var(--text-muted); padding-bottom:10px;"><i data-lucide="calendar-clock" style="width:14px; display:inline; vertical-align:middle;"></i> Set expected delivery date</span>
+                                    <span style="font-size:0.78rem; color:var(--text-muted); padding-bottom:10px;"><i data-lucide="calendar-clock" style="width:14px; display:inline; vertical-align:middle;"></i> Set expected due date</span>
                                 </div>
                             </div>
 
-                            <div>
-                                <label for="prod-type">Product Type *</label>
-                                <select id="prod-type" required>
-                                    <option value="" disabled selected>Select Product</option>
-                                    <option value="Ladies ring">Ladies ring</option>
-                                    <option value="Gents ring">Gents ring</option>
-                                    <option value="Bangle">Bangle</option>
-                                    <option value="Necklace">Necklace</option>
-                                    <option value="Earring">Earring</option>
-                                    <option value="Bracelet">Bracelet</option>
-                                    <option value="Other">Other</option>
-                                </select>
+                            <div class="field-row">
+                                <div>
+                                    <label for="prod-type">Product Type *</label>
+                                    <select id="prod-type" required>
+                                        <option value="" disabled selected>Select Product</option>
+                                        <option value="Ladies ring">Ladies ring</option>
+                                        <option value="Gents ring">Gents ring</option>
+                                        <option value="Bangle">Bangle</option>
+                                        <option value="Necklace">Necklace</option>
+                                        <option value="Earring">Earring</option>
+                                        <option value="Bracelet">Bracelet</option>
+                                        <option value="Other">Other</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="prod-qty">Quantity *</label>
+                                    <input type="number" id="prod-qty" value="1" min="1" step="1" placeholder="e.g. 1" required>
+                                </div>
+                            </div>
+
+                            <div id="other-prod-container" style="display: none;">
+                                <label for="prod-type-other">Custom Product Type *</label>
+                                <input type="text" id="prod-type-other" placeholder="Enter product name (e.g., Mangalsutra, Anklet)">
                             </div>
 
                             <!-- Metal Type & Purity -->
@@ -516,10 +527,10 @@
                             </div>
 
                             <div>
-                                <label for="est-value">Estimate Value (₹) *</label>
+                                <label for="est-value">Estimate Value (₹) (Optional)</label>
                                 <div style="display: flex; gap: 8px;">
-                                    <input type="number" step="0.01" id="est-value" placeholder="Enter estimate or calculate" required min="1" style="flex: 1;">
-                                    <button type="button" class="btn-liquid btn-outline" id="btn-calc-est" style="padding: 0 16px; font-size: 0.82rem; height: 42px; display: flex; align-items: center; justify-content: center; font-weight: 600;" title="Calculate based on current Gold Rate and Max Weight">
+                                    <input type="number" step="0.01" id="est-value" placeholder="Optional internal estimate" min="0" style="flex: 1;">
+                                    <button type="button" class="btn-liquid btn-outline" id="btn-calc-est" style="padding: 0 16px; font-size: 0.82rem; height: 42px; display: flex; align-items: center; justify-content: center; font-weight: 600;" title="Calculate based on current Metal Rate, Max Weight, and Quantity">
                                         <i data-lucide="calculator" style="width:16px; height:16px; margin-right:4px;"></i> Calc
                                     </button>
                                 </div>
@@ -581,6 +592,9 @@
 
         const form = document.getElementById('order-form');
         const prodSelect = document.getElementById('prod-type');
+        const otherProdContainer = document.getElementById('other-prod-container');
+        const otherProdInput = document.getElementById('prod-type-other');
+        const prodQtyInput = document.getElementById('prod-qty');
         const sizeContainer = document.getElementById('size-container');
         const sizeInput = document.getElementById('prod-size');
         const mcPercent = document.getElementById('mc-percent');
@@ -623,8 +637,18 @@
             document.getElementById('order-id').value = `MANOR-${maxNum + 1}`;
         }
 
-        // Product selection size toggler
+        // Product selection size & custom "Other" toggler
         prodSelect.addEventListener('change', () => {
+            if (prodSelect.value === 'Other') {
+                otherProdContainer.style.display = 'block';
+                otherProdInput.required = true;
+                otherProdInput.focus();
+            } else {
+                otherProdContainer.style.display = 'none';
+                otherProdInput.required = false;
+                otherProdInput.value = '';
+            }
+
             if (prodSelect.value === 'Ring' || prodSelect.value === 'Ladies ring' || prodSelect.value === 'Gents ring' || prodSelect.value === 'Bangle') {
                 sizeContainer.style.display = 'block';
                 sizeInput.required = true;
@@ -685,7 +709,7 @@
         });
 
         mcAmount.addEventListener('input', () => {
-            if (mcPercent.value.trim() !== '') {
+            if (mcAmount.value.trim() !== '') {
                 mcPercent.disabled = true;
                 mcPercent.placeholder = 'Disabled';
             } else {
@@ -694,13 +718,14 @@
             }
         });
 
-        // Estimate calculator (metal-aware)
+        // Estimate calculator (metal-aware, multiplied by quantity)
         btnCalc.addEventListener('click', () => {
             const wMax = parseFloat(weightMax.value) || 0;
             if (wMax <= 0) {
                 alert('Please enter a maximum weight value first.');
                 return;
             }
+            const qty = Math.max(1, parseInt(prodQtyInput.value, 10) || 1);
             const rates = JSON.parse(localStorage.getItem('manti_metal_rates') || '{}');
             const metalType = document.querySelector('input[name="metal-type"]:checked')?.value || 'Gold';
             const purity    = document.querySelector('input[name="metal-purity"]:checked')?.value || '22kt';
@@ -717,21 +742,16 @@
             const pctVal = parseFloat(mcPercent.value) || 0;
             const amtVal = parseFloat(mcAmount.value) || 0;
 
-            let estimate;
+            let perPieceEstimate;
             if (amtVal > 0) {
-                // MC in ₹: Estimate = max_weight * (rate + mc_amount_per_gram)
-                // mc_amount is total MC in ₹, so per gram = mc_amount / wMax
-                // Equivalent: Estimate = wMax * rate + mc_amount
-                estimate = wMax * (ratePerGram + amtVal);
+                perPieceEstimate = wMax * (ratePerGram + amtVal);
             } else if (pctVal > 0) {
-                // MC in %: Estimate = max_weight * rate * (1 + mc%/100)
-                estimate = wMax * ratePerGram * (1 + pctVal / 100);
+                perPieceEstimate = wMax * ratePerGram * (1 + pctVal / 100);
             } else {
-                // No MC
-                estimate = wMax * ratePerGram;
+                perPieceEstimate = wMax * ratePerGram;
             }
 
-            estValue.value = Math.round(estimate);
+            estValue.value = Math.round(perPieceEstimate * qty);
         });
 
 
@@ -808,6 +828,37 @@
             }
         }
 
+        // Normalize any image (PNG/WEBP/JPEG) to JPEG data URL + natural dimensions for jsPDF
+        function prepareImageForPdf(dataUrl) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = () => {
+                    try {
+                        const maxDim = 1400;
+                        let w = img.naturalWidth || img.width || 800;
+                        let h = img.naturalHeight || img.height || 800;
+                        if (w > maxDim || h > maxDim) {
+                            const ratio = Math.min(maxDim / w, maxDim / h);
+                            w = Math.round(w * ratio);
+                            h = Math.round(h * ratio);
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = w;
+                        canvas.height = h;
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, w, h);
+                        ctx.drawImage(img, 0, 0, w, h);
+                        resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.9), w, h });
+                    } catch (e) {
+                        resolve({ dataUrl, w: img.naturalWidth || 800, h: img.naturalHeight || 800 });
+                    }
+                };
+                img.onerror = () => resolve(null);
+                img.src = dataUrl;
+            });
+        }
+
         // Form Submit
         form.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -819,7 +870,15 @@
             const custMobile = document.getElementById('cust-mobile').value;
             const custEmail = document.getElementById('cust-email').value;
             const custAddress = document.getElementById('cust-address').value;
-            const prodType = document.getElementById('prod-type').value;
+            const rawProdType = document.getElementById('prod-type').value;
+            const customProdType = otherProdInput.value.trim();
+            if (rawProdType === 'Other' && !customProdType) {
+                alert('Please enter the custom product name.');
+                otherProdInput.focus();
+                return;
+            }
+            const prodType = rawProdType === 'Other' ? customProdType : rawProdType;
+            const prodQty = Math.max(1, parseInt(prodQtyInput.value, 10) || 1);
             const prodSize = document.getElementById('prod-size').value;
             const metalType = document.querySelector('input[name="metal-type"]:checked')?.value || '';
             const metalPurity = document.querySelector('input[name="metal-purity"]:checked')?.value || '';
@@ -827,7 +886,7 @@
             const wMax = parseFloat(document.getElementById('weight-max').value);
             const mcPct = parseFloat(mcPercent.value) || 0;
             const mcAmt = parseFloat(mcAmount.value) || 0;
-            const estVal = parseFloat(estValue.value);
+            const estVal = parseFloat(estValue.value) || 0;
 
             if (!metalType) {
                 alert('Please select a Metal Type (Gold or Silver).');
@@ -842,7 +901,7 @@
             loaderText.textContent = "Generating Order PDF...";
             loaderOverlay.style.display = "flex";
 
-            // 1. Generate jsPDF
+            // 1. Generate single-page jsPDF (details + reference images on one page)
             const { jsPDF } = window.jspdf;
             const doc = new jsPDF('p', 'mm', 'a4');
 
@@ -851,103 +910,175 @@
                 doc.addImage(bgB64, 'JPEG', 0, 0, 210, 297);
             }
 
-            // Write Details
+            // Title & Meta Header
             doc.setFont('Helvetica', 'bold');
-            doc.setFontSize(18);
+            doc.setFontSize(16);
             doc.setTextColor(37, 99, 235);
-            doc.text('CUSTOMER ORDER FORM', 105, 55, { align: 'center' });
-            
-            doc.setFont('Helvetica', 'normal');
-            doc.setFontSize(10);
-            doc.setTextColor(55, 65, 81);
-            
-            doc.text(`Order No: ${orderId}`, 14, 68);
-            doc.text(`Date: ${orderDate}`, 150, 68);
-            if (deliveryDate) doc.text(`Delivery Date: ${deliveryDate}`, 150, 75);
-            
-            doc.setLineWidth(0.5);
-            doc.setDrawColor(226, 232, 240);
-            doc.line(14, 72, 196, 72);
-            
-            doc.setFont('Helvetica', 'bold');
-            doc.setFontSize(11);
-            doc.setTextColor(30, 41, 59);
-            doc.text('Customer Details', 14, 82);
-            
-            doc.setFont('Helvetica', 'normal');
-            doc.setFontSize(9.5);
-            doc.setTextColor(71, 85, 105);
-            doc.text(`Name: ${custName}`, 14, 90);
-            doc.text(`Mobile: ${custMobile}`, 14, 97);
-            doc.text(`Email: ${custEmail || '-'}`, 14, 104);
-            doc.text(`Address: ${custAddress}`, 14, 111);
-            
-            doc.line(14, 122, 196, 122);
-            
-            doc.setFont('Helvetica', 'bold');
-            doc.text('Order Specifications', 14, 132);
-            
-            doc.setFont('Helvetica', 'normal');
-            doc.setTextColor(71, 85, 105);
-            doc.text(`Product Type: ${prodType}`, 14, 140);
-            if (prodType === 'Ring' || prodType === 'Ladies ring' || prodType === 'Gents ring' || prodType === 'Bangle') {
-                doc.text(`Size: ${prodSize}`, 14, 147);
-            }
-            const metalLine = metalType ? `Metal: ${metalType}${metalPurity ? ' (' + metalPurity.toUpperCase() + ')' : ''}` : '';
-            let yPos = 154;
-            if (metalLine) { doc.text(metalLine, 14, yPos); yPos += 7; }
-            doc.text(`Weight Range: ${wMin}g to ${wMax}g`, 14, yPos); yPos += 7;
+            doc.text('ORDER FORM', 105, 53, { align: 'center' });
 
-            
+            doc.setFont('Helvetica', 'bold');
+            doc.setFontSize(9.5);
+            doc.setTextColor(30, 41, 59);
+            doc.text(`Order No: ${orderId}`, 14, 60);
+            doc.setFont('Helvetica', 'normal');
+            doc.setTextColor(55, 65, 81);
+            doc.text(`Date: ${orderDate || '-'}`, 105, 60, { align: 'center' });
+            doc.text(`Due Date: ${deliveryDate || '-'}`, 196, 60, { align: 'right' });
+
+            doc.setLineWidth(0.4);
+            doc.setDrawColor(203, 213, 225);
+            doc.line(14, 63.5, 196, 63.5);
+
+            // Two-Column Details: Customer Details (left) & Order Specifications (right)
+            doc.setFont('Helvetica', 'bold');
+            doc.setFontSize(10.5);
+            doc.setTextColor(30, 41, 59);
+            doc.text('Customer Details', 14, 69);
+            doc.text('Order Specifications', 108, 69);
+
+            doc.setFont('Helvetica', 'normal');
+            doc.setFontSize(9);
+            doc.setTextColor(71, 85, 105);
+
+            let leftY = 74.5;
+            const nameLines = doc.splitTextToSize(`Name: ${custName || '-'}`, 84);
+            doc.text(nameLines, 14, leftY);
+            leftY += nameLines.length * 4.8;
+
+            doc.text(`Mobile: ${custMobile || '-'}`, 14, leftY);
+            leftY += 5;
+
+            const emailLines = doc.splitTextToSize(`Email: ${custEmail || '-'}`, 84);
+            doc.text(emailLines, 14, leftY);
+            leftY += emailLines.length * 4.8;
+
+            const addrLines = doc.splitTextToSize(`Address: ${custAddress || '-'}`, 84).slice(0, 4);
+            doc.text(addrLines, 14, leftY);
+            leftY += addrLines.length * 4.8;
+
+            let rightY = 74.5;
+            doc.text(`Product Type: ${prodType || '-'}`, 108, rightY);
+            rightY += 5;
+
+            doc.text(`Quantity: ${prodQty}`, 108, rightY);
+            rightY += 5;
+
+            if (prodType === 'Ring' || prodType === 'Ladies ring' || prodType === 'Gents ring' || prodType === 'Bangle') {
+                doc.text(`Size: ${prodSize || '-'}`, 108, rightY);
+                rightY += 5;
+            }
+
+            const metalLine = metalType ? `Metal: ${metalType}${metalPurity ? ' (' + metalPurity.toUpperCase() + ')' : ''}` : '';
+            if (metalLine) {
+                doc.text(metalLine, 108, rightY);
+                rightY += 5;
+            }
+
+            doc.text(`Weight Range: ${wMin}g to ${wMax}g`, 108, rightY);
+            rightY += 5;
+
             let mcText = 'Making Charges: Not Specified';
             if (mcPct > 0) {
                 mcText = `Making Charges: ${mcPct}%`;
             } else if (mcAmt > 0) {
                 mcText = `Making Charges: Rs. ${mcAmt.toLocaleString('en-IN')} per gram`;
             }
-            doc.text(mcText, 14, yPos);
-            
-            doc.line(14, 172, 196, 172);
-            
+            doc.text(mcText, 108, rightY);
+            rightY += 5;
+
+            const sectionBottomY = Math.max(leftY, rightY) + 2;
+            doc.setDrawColor(226, 232, 240);
+            doc.line(103, 66, 103, sectionBottomY - 2);
+            doc.line(14, sectionBottomY, 196, sectionBottomY);
+
+            // Reference Images Section (on the same page, enlarged when single image)
+            const imgSectionTop = sectionBottomY + 6;
+            const sigLineY = 252;
+            const imgBoxTop = imgSectionTop + 3.5;
+            const imgBoxBottom = sigLineY - 5;
+            const availH = Math.max(35, imgBoxBottom - imgBoxTop);
+
             doc.setFont('Helvetica', 'bold');
-            doc.setFontSize(13);
-            doc.setTextColor(37, 99, 235);
-            doc.text(`Estimated Value: Rs. ${parseFloat(estVal).toLocaleString('en-IN')}`, 14, 185);
-            
+            doc.setFontSize(10.5);
+            doc.setTextColor(30, 41, 59);
+            doc.text('Reference Image(s)', 14, imgSectionTop);
+
+            const preparedImages = [];
+            for (const item of selectedFiles) {
+                const prep = await prepareImageForPdf(item.base64);
+                if (prep) preparedImages.push(prep);
+            }
+
+            if (preparedImages.length === 0) {
+                doc.setDrawColor(226, 232, 240);
+                doc.roundedRect(14, imgBoxTop, 182, Math.min(36, availH), 2, 2, 'S');
+                doc.setFont('Helvetica', 'normal');
+                doc.setFontSize(9);
+                doc.setTextColor(148, 163, 184);
+                doc.text('No reference images uploaded.', 105, imgBoxTop + Math.min(36, availH) / 2 + 1, { align: 'center' });
+            } else if (preparedImages.length === 1) {
+                // Single image: maximize display size across full width and available height
+                const prep = preparedImages[0];
+                const boxX = 12;
+                const boxW = 186;
+                doc.setDrawColor(226, 232, 240);
+                doc.roundedRect(boxX, imgBoxTop, boxW, availH, 1.5, 1.5, 'S');
+
+                const pad = 1;
+                const maxW = boxW - pad * 2;
+                const maxH = availH - pad * 2;
+                const ratio = Math.min(maxW / prep.w, maxH / prep.h);
+                const drawW = prep.w * ratio;
+                const drawH = prep.h * ratio;
+                const drawX = boxX + (boxW - drawW) / 2;
+                const drawY = imgBoxTop + (availH - drawH) / 2;
+
+                doc.addImage(prep.dataUrl, 'JPEG', drawX, drawY, drawW, drawH);
+            } else {
+                const count = preparedImages.length;
+                let cols = 2;
+                let rows = 1;
+                if (count <= 4) { cols = 2; rows = 2; }
+                else if (count <= 6) { cols = 3; rows = 2; }
+                else { cols = Math.ceil(Math.sqrt(count)); rows = Math.ceil(count / cols); }
+
+                const gap = 4;
+                const cellW = (182 - gap * (cols - 1)) / cols;
+                const cellH = (availH - gap * (rows - 1)) / rows;
+
+                preparedImages.forEach((prep, idx) => {
+                    const col = idx % cols;
+                    const row = Math.floor(idx / cols);
+                    const cellX = 14 + col * (cellW + gap);
+                    const cellY = imgBoxTop + row * (cellH + gap);
+
+                    doc.setDrawColor(226, 232, 240);
+                    doc.roundedRect(cellX, cellY, cellW, cellH, 1.5, 1.5, 'S');
+
+                    const pad = 2;
+                    const maxW = Math.max(4, cellW - pad * 2);
+                    const maxH = Math.max(4, cellH - pad * 2);
+                    const ratio = Math.min(maxW / prep.w, maxH / prep.h);
+                    const drawW = prep.w * ratio;
+                    const drawH = prep.h * ratio;
+                    const drawX = cellX + (cellW - drawW) / 2;
+                    const drawY = cellY + (cellH - drawH) / 2;
+
+                    doc.addImage(prep.dataUrl, 'JPEG', drawX, drawY, drawW, drawH);
+                });
+            }
+
+            // Signatures at bottom (above letterhead footer)
+            doc.setDrawColor(100, 116, 139);
+            doc.setLineWidth(0.4);
+            doc.line(24, sigLineY, 76, sigLineY);
+            doc.line(134, sigLineY, 186, sigLineY);
+
             doc.setFont('Helvetica', 'bold');
             doc.setFontSize(9.5);
             doc.setTextColor(71, 85, 105);
-            doc.text('Customer Signature', 30, 240);
-            doc.text('Authorized Signatory', 140, 240);
-            
-            doc.line(30, 235, 80, 235);
-            doc.line(140, 235, 190, 235);
-
-            // Append uploaded images at actual size on next pages
-            for (const item of selectedFiles) {
-                doc.addPage();
-                
-                const img = new Image();
-                img.src = item.base64;
-                await new Promise((resolve) => { img.onload = resolve; });
-
-                let width = img.width;
-                let height = img.height;
-                const maxWidth = 190;
-                const maxHeight = 260;
-
-                const ratio = Math.min(maxWidth / width, maxHeight / height);
-                width = width * ratio;
-                height = height * ratio;
-
-                const x = (210 - width) / 2;
-                const y = (297 - height) / 2;
-
-                doc.addImage(item.base64, 'JPEG', x, y, width, height);
-                doc.setFontSize(9);
-                doc.setTextColor(120);
-                doc.text(`Reference Image for Order ${orderId}`, 10, 12);
-            }
+            doc.text('Customer Signature', 50, sigLineY + 5, { align: 'center' });
+            doc.text('Authorized Signatory', 160, sigLineY + 5, { align: 'center' });
 
             const pdfBlob = doc.output('blob');
 
@@ -1004,6 +1135,7 @@
                     address: custAddress
                 },
                 product: prodType,
+                quantity: prodQty,
                 size: prodSize,
                 metalType: metalType,
                 metalPurity: metalPurity,
@@ -1025,10 +1157,14 @@
             } else {
                 localStorage.setItem('manti_customer_orders', JSON.stringify(existingOrders));
             }
+            if (window.awaitPendingSyncs) {
+                await window.awaitPendingSyncs();
+            }
 
+            localStorage.setItem('manti_last_report', 'customer-orders');
             loaderOverlay.style.display = "none";
             alert("Customer Order Created Successfully!");
-            window.location.href = "reports.html";
+            window.location.href = "reports.html?report=customer-orders";
         });
     </script>
 </body>

@@ -3130,15 +3130,46 @@
 
                     filtered.sort((a, b) => new Date(b.date) - new Date(a.date));
 
+                    const getOrderLongDays = (orderDateStr) => {
+                        if (!orderDateStr) return null;
+                        const str = String(orderDateStr).trim();
+                        let orderTime;
+                        const isoMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+                        const dmyMatch = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+                        if (isoMatch) {
+                            orderTime = new Date(parseInt(isoMatch[1], 10), parseInt(isoMatch[2], 10) - 1, parseInt(isoMatch[3], 10)).getTime();
+                        } else if (dmyMatch) {
+                            orderTime = new Date(parseInt(dmyMatch[3], 10), parseInt(dmyMatch[2], 10) - 1, parseInt(dmyMatch[1], 10)).getTime();
+                        } else {
+                            const parsed = new Date(str);
+                            if (isNaN(parsed.getTime())) return null;
+                            orderTime = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()).getTime();
+                        }
+                        const now = new Date();
+                        const todayTime = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+                        const diffDays = Math.floor((todayTime - orderTime) / (1000 * 60 * 60 * 24));
+                        return diffDays < 0 ? 0 : diffDays;
+                    };
+
                     const totalCount = filtered.length;
+                    const completedCount = filtered.filter(o => o.status === 'Completed').length;
+                    const cancelledCount = filtered.filter(o => o.status === 'Cancelled' || o.status === 'Rejected').length;
                     const grandTotalSum = filtered.reduce((s, o) => s + (parseFloat(o.estimatedValue) || 0), 0);
 
                     reportHead.innerHTML = `
-                        <tr><td colspan="10" style="padding:0;border:none;">
-                            <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:12px;padding:20px 20px 14px;">
+                        <tr><td colspan="12" style="padding:0;border:none;">
+                            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:20px 20px 14px;">
                                 <div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:16px;">
                                     <div style="font-size:0.7rem;font-weight:700;color:#6b7280;text-transform:uppercase;margin-bottom:6px;">Total Customer Orders</div>
                                     <div style="font-size:1.8rem;font-weight:800;color:#111827;">${totalCount}</div>
+                                </div>
+                                <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:16px;">
+                                    <div style="font-size:0.7rem;font-weight:700;color:#166534;text-transform:uppercase;margin-bottom:6px;">Completed</div>
+                                    <div style="font-size:1.8rem;font-weight:800;color:#15803d;">${completedCount}</div>
+                                </div>
+                                <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:10px;padding:16px;">
+                                    <div style="font-size:0.7rem;font-weight:700;color:#991b1b;text-transform:uppercase;margin-bottom:6px;">Cancelled</div>
+                                    <div style="font-size:1.8rem;font-weight:800;color:#dc2626;">${cancelledCount}</div>
                                 </div>
                                 <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:16px;">
                                     <div style="font-size:0.7rem;font-weight:700;color:#1d4ed8;text-transform:uppercase;margin-bottom:6px;">Total Estimated Value</div>
@@ -3149,10 +3180,12 @@
                         <tr>
                             <th>Order No.</th>
                             <th>Date</th>
-                            <th>Delivery Date</th>
+                            <th>Due Date</th>
+                            <th style="text-align:center;">Long Days</th>
                             <th>Customer Name</th>
                             <th>Mobile</th>
                             <th>Product</th>
+                            <th style="text-align:center;">Qty</th>
                             <th>Metal / Purity</th>
                             <th style="text-align:right;">Estimate Value (₹)</th>
                             <th style="text-align:center;">Status</th>
@@ -3161,19 +3194,30 @@
                     `;
 
                     if (filtered.length === 0) {
-                        reportBody.innerHTML = `<tr><td colspan="10" style="text-align:center;padding:48px;color:#9ca3af;">No customer orders found for this period. Create customer orders from the Customer Orders page to see them here.</td></tr>`;
+                        reportBody.innerHTML = `<tr><td colspan="12" style="text-align:center;padding:48px;color:#9ca3af;">No customer orders found for this period. Create customer orders from the Customer Orders page to see them here.</td></tr>`;
                     } else {
                         // Store filtered orders for index-based access (avoids JSON-in-onclick issues)
                         window._coReportOrders = filtered;
                         let bodyHtml = '';
                         filtered.forEach((o, idx) => {
                             const amt = parseFloat(o.estimatedValue) || 0;
+                            const qty = parseInt(o.quantity, 10) || 1;
                             const status = o.status || 'Open';
+                            const longDays = getOrderLongDays(o.date);
+                            const longDaysLabel = longDays === null ? '—' : `${longDays} ${longDays === 1 ? 'day' : 'days'}`;
+                            const isFinished = status === 'Completed' || status === 'Cancelled' || status === 'Rejected';
+                            const longDaysStyle = isFinished
+                                ? 'background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;'
+                                : (longDays !== null && longDays > 7
+                                    ? 'background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;'
+                                    : 'background:#e0f2fe;color:#0369a1;border:1px solid #bae6fd;');
 
                             // Status badge config
                             const statusCfg = {
                                 'Open':              { bg:'#eff6ff', color:'#1d4ed8', border:'#bfdbfe', label:'Open' },
-                                'Converted to PO':   { bg:'#f0fdf4', color:'#166534', border:'#86efac', label:'Converted to PO' },
+                                'Converted to PO':   { bg:'#fefce8', color:'#a16207', border:'#fde047', label:'Converted to PO' },
+                                'Completed':         { bg:'#f0fdf4', color:'#166534', border:'#86efac', label:'Completed' },
+                                'Cancelled':         { bg:'#fef2f2', color:'#991b1b', border:'#fca5a5', label:'Cancelled' },
                                 'Rejected':          { bg:'#fef2f2', color:'#991b1b', border:'#fca5a5', label:'Rejected' }
                             };
                             const sc = statusCfg[status] || statusCfg['Open'];
@@ -3181,23 +3225,29 @@
 
                             // Action buttons
                             const isOpen = status === 'Open';
+                            const isActionable = status === 'Open' || status === 'Converted to PO';
                             const approveBtn = isOpen
-                                ? `<button type="button" onclick="event.stopPropagation(); approveCustomerOrder(${idx})" style="font-size:0.75rem;background:#dcfce7;color:#166534;padding:4px 10px;border-radius:4px;border:1px solid #86efac;font-weight:700;cursor:pointer;white-space:nowrap;">&#10003; Approve</button>`
+                                ? `<button type="button" onclick="event.stopPropagation(); approveCustomerOrder(${idx})" style="font-size:0.75rem;background:#eef2ff;color:#4338ca;padding:4px 10px;border-radius:4px;border:1px solid #c7d2fe;font-weight:700;cursor:pointer;white-space:nowrap;">&#10003; Approve</button>`
                                 : '';
-                            const rejectBtn = isOpen
-                                ? `<button type="button" onclick="event.stopPropagation(); rejectCustomerOrder(${idx})" style="font-size:0.75rem;background:#fee2e2;color:#991b1b;padding:4px 10px;border-radius:4px;border:1px solid #fca5a5;font-weight:700;cursor:pointer;white-space:nowrap;">&#10007; Reject</button>`
+                            const completedBtn = isActionable
+                                ? `<button type="button" onclick="event.stopPropagation(); completeCustomerOrder(${idx})" style="font-size:0.75rem;background:#dcfce7;color:#166534;padding:4px 10px;border-radius:4px;border:1px solid #86efac;font-weight:700;cursor:pointer;white-space:nowrap;">&#10003; Completed</button>`
+                                : '';
+                            const cancelBtn = isActionable
+                                ? `<button type="button" onclick="event.stopPropagation(); cancelCustomerOrder(${idx})" style="font-size:0.75rem;background:#fee2e2;color:#991b1b;padding:4px 10px;border-radius:4px;border:1px solid #fca5a5;font-weight:700;cursor:pointer;white-space:nowrap;">&#10007; Cancel</button>`
                                 : '';
                             const viewBtn = `<button type="button" onclick="event.stopPropagation(); previewOrderPDF(${idx})" style="font-size:0.75rem;background:#e0f2fe;color:#0284c7;padding:4px 10px;border-radius:4px;border:1px solid #bae6fd;font-weight:600;cursor:pointer;white-space:nowrap;">PDF</button>`;
-                            const deleteBtn = `<button type="button" onclick="event.stopPropagation(); deleteCustomerOrder(${idx})" style="font-size:0.75rem;background:#fee2e2;color:#dc2626;padding:4px 10px;border-radius:4px;border:1px solid #fca5a5;font-weight:700;cursor:pointer;white-space:nowrap;">&#128465; Delete</button>`;
+                            const deleteBtn = `<button type="button" onclick="event.stopPropagation(); deleteCustomerOrder(${idx})" style="font-size:0.75rem;background:#f1f5f9;color:#dc2626;padding:4px 10px;border-radius:4px;border:1px solid #fecaca;font-weight:700;cursor:pointer;white-space:nowrap;">&#128465; Delete</button>`;
 
                             bodyHtml += `
                                 <tr style="border-bottom:1px solid #f3f4f6; cursor:pointer;" onclick="previewOrderPDF(${idx})" title="Click to preview order">
                                     <td style="padding:13px 14px;font-weight:700;color:#2563eb;">${o.id}</td>
                                     <td style="padding:13px 14px;color:#374151;">${o.date}</td>
                                     <td style="padding:13px 14px;color:#374151;">${o.deliveryDate ? `<span style="background:#fef9c3;color:#92400e;border-radius:4px;padding:2px 7px;font-size:0.8rem;font-weight:600;">${o.deliveryDate}</span>` : '<span style="color:#d1d5db;">—</span>'}</td>
+                                    <td style="padding:13px 14px;text-align:center;"><span style="display:inline-block;padding:2px 9px;border-radius:20px;font-size:0.75rem;font-weight:700;white-space:nowrap;${longDaysStyle}">${longDaysLabel}</span></td>
                                     <td style="padding:13px 14px;font-weight:600;color:#1f2937;">${o.customerDetails?.name || '\u2014'}</td>
                                     <td style="padding:13px 14px;color:#374151;">${o.customerDetails?.mobile || '\u2014'}</td>
                                     <td style="padding:13px 14px;color:#374151;">${o.product} ${o.size ? '(' + o.size + ')' : ''}</td>
+                                    <td style="padding:13px 14px;text-align:center;font-weight:700;color:#1f2937;">${qty}</td>
                                     <td style="padding:13px 14px;">
                                         ${o.metalType ? `<span style="display:inline-flex;align-items:center;gap:4px;background:${o.metalType==='Gold'?'#fef9c3':'#f1f5f9'};color:${o.metalType==='Gold'?'#92400e':'#334155'};border-radius:20px;padding:2px 10px;font-size:0.78rem;font-weight:700;border:1px solid ${o.metalType==='Gold'?'#fbbf24':'#94a3b8'};">${o.metalType === 'Gold' ? '\uD83E\uDD47' : '\uD83E\uDD48'} ${o.metalType} ${o.metalPurity ? '('+o.metalPurity.toUpperCase()+')' : ''}</span>` : '\u2014'}
                                     </td>
@@ -3205,7 +3255,7 @@
                                     <td style="padding:13px 14px;text-align:center;">${statusBadge}</td>
                                     <td style="padding:13px 14px;text-align:center;">
                                         <div style="display:flex;gap:5px;justify-content:center;flex-wrap:wrap;">
-                                            ${approveBtn}${rejectBtn}${viewBtn}${deleteBtn}
+                                            ${approveBtn}${completedBtn}${cancelBtn}${viewBtn}${deleteBtn}
                                         </div>
                                     </td>
                                 </tr>
@@ -3215,7 +3265,7 @@
                         // Grand total row
                         bodyHtml += `
                             <tr style="background:#f8fafc;border-top:2px solid #e5e7eb;">
-                                <td colspan="6" style="padding:14px;text-align:right;font-weight:700;color:#374151;">Grand Total (${totalCount} orders):</td>
+                                <td colspan="9" style="padding:14px;text-align:right;font-weight:700;color:#374151;">Grand Total (${totalCount} orders):</td>
                                 <td style="padding:14px;text-align:right;font-weight:800;color:#2563eb;font-size:1rem;">₹ ${grandTotalSum.toLocaleString('en-IN',{minimumFractionDigits:2})}</td>
                                 <td colspan="2"></td>
                             </tr>
@@ -3955,21 +4005,31 @@
                 window._pendingReport = null;
             }
 
-            // Also load last-used on startup
-            const lastReport = localStorage.getItem('manti_last_report') || 'sales-orders';
-            loadReport(lastReport);
-            // Highlight matching card
-            document.querySelectorAll('.report-card').forEach(card => {
-                const cardType = card.getAttribute('onclick').match(/'([^']+)'/)?.[1];
-                if (cardType === lastReport) card.classList.add('active');
-            });
-
             // Override selectReport to also save
             const origSelect = window.selectReport;
             window.selectReport = function(type, cardEl) {
                 localStorage.setItem('manti_last_report', type);
                 if (origSelect) origSelect(type, cardEl);
             };
+
+            // Open specific report directly if ?report=<type> is passed (e.g., from customer-order.html)
+            const urlReport = new URLSearchParams(window.location.search).get('report');
+            if (urlReport) {
+                const matchingLink = Array.from(document.querySelectorAll('.report-link')).find(el => {
+                    const oc = el.getAttribute('onclick') || '';
+                    return oc.includes(`'${urlReport}'`);
+                });
+                window.selectReport(urlReport, matchingLink || null);
+            } else {
+                // Also load last-used on startup
+                const lastReport = localStorage.getItem('manti_last_report') || 'sales-orders';
+                loadReport(lastReport);
+                // Highlight matching card
+                document.querySelectorAll('.report-card').forEach(card => {
+                    const cardType = card.getAttribute('onclick').match(/'([^']+)'/)?.[1];
+                    if (cardType === lastReport) card.classList.add('active');
+                });
+            }
 
         });
     </script>
@@ -4196,98 +4256,216 @@
         } catch(e) { return null; }
     }
 
+    function prepareReportImageForPdf(dataUrl) {
+        return new Promise((resolve) => {
+            const img = new Image();
+            img.onload = () => {
+                try {
+                    const maxDim = 1400;
+                    let w = img.naturalWidth || img.width || 800;
+                    let h = img.naturalHeight || img.height || 800;
+                    if (w > maxDim || h > maxDim) {
+                        const ratio = Math.min(maxDim / w, maxDim / h);
+                        w = Math.round(w * ratio);
+                        h = Math.round(h * ratio);
+                    }
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#ffffff';
+                    ctx.fillRect(0, 0, w, h);
+                    ctx.drawImage(img, 0, 0, w, h);
+                    resolve({ dataUrl: canvas.toDataURL('image/jpeg', 0.9), w, h });
+                } catch (e) {
+                    resolve({ dataUrl, w: img.naturalWidth || 800, h: img.naturalHeight || 800 });
+                }
+            };
+            img.onerror = () => resolve(null);
+            img.src = dataUrl;
+        });
+    }
+
     async function regenerateOrderPDFBlob(o) {
         const { jsPDF } = window.jspdf;
         const doc = new jsPDF('p', 'mm', 'a4');
+        const qty = parseInt(o.quantity, 10) || 1;
 
         const bgB64 = await getLetterheadBase64ForReport();
         if (bgB64) doc.addImage(bgB64, 'JPEG', 0, 0, 210, 297);
 
+        // Title & Meta Header
         doc.setFont('Helvetica', 'bold');
-        doc.setFontSize(18);
+        doc.setFontSize(16);
         doc.setTextColor(37, 99, 235);
-        doc.text('CUSTOMER ORDER FORM', 105, 55, { align: 'center' });
+        doc.text('ORDER FORM', 105, 53, { align: 'center' });
 
+        doc.setFont('Helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(30, 41, 59);
+        doc.text(`Order No: ${o.id}`, 14, 60);
         doc.setFont('Helvetica', 'normal');
-        doc.setFontSize(10);
         doc.setTextColor(55, 65, 81);
-        doc.text(`Order No: ${o.id}`, 14, 68);
-        doc.text(`Date: ${o.date}`, 150, 68);
-        if (o.deliveryDate) doc.text(`Delivery Date: ${o.deliveryDate}`, 150, 75);
+        doc.text(`Date: ${o.date || '-'}`, 105, 60, { align: 'center' });
+        doc.text(`Due Date: ${o.deliveryDate || '-'}`, 196, 60, { align: 'right' });
 
-        doc.setLineWidth(0.5);
-        doc.setDrawColor(226, 232, 240);
-        doc.line(14, 72, 196, 72);
+        doc.setLineWidth(0.4);
+        doc.setDrawColor(203, 213, 225);
+        doc.line(14, 63.5, 196, 63.5);
 
+        // Two-Column Details: Customer Details (left) & Order Specifications (right)
         doc.setFont('Helvetica', 'bold');
-        doc.setFontSize(11);
+        doc.setFontSize(10.5);
         doc.setTextColor(30, 41, 59);
-        doc.text('Customer Details', 14, 82);
+        doc.text('Customer Details', 14, 69);
+        doc.text('Order Specifications', 108, 69);
 
         doc.setFont('Helvetica', 'normal');
-        doc.setFontSize(9.5);
+        doc.setFontSize(9);
         doc.setTextColor(71, 85, 105);
-        doc.text(`Name: ${o.customerDetails?.name || '-'}`, 14, 90);
-        doc.text(`Mobile: ${o.customerDetails?.mobile || '-'}`, 14, 97);
-        doc.text(`Email: ${o.customerDetails?.email || '-'}`, 14, 104);
-        const addrLines = doc.splitTextToSize(`Address: ${o.customerDetails?.address || '-'}`, 180);
-        doc.text(addrLines, 14, 111);
 
-        doc.line(14, 122, 196, 122);
+        let leftY = 74.5;
+        const nameLines = doc.splitTextToSize(`Name: ${o.customerDetails?.name || '-'}`, 84);
+        doc.text(nameLines, 14, leftY);
+        leftY += nameLines.length * 4.8;
 
-        doc.setFont('Helvetica', 'bold');
-        doc.setFontSize(11);
-        doc.setTextColor(30, 41, 59);
-        doc.text('Order Specifications', 14, 132);
+        doc.text(`Mobile: ${o.customerDetails?.mobile || '-'}`, 14, leftY);
+        leftY += 5;
 
-        doc.setFont('Helvetica', 'normal');
-        doc.setFontSize(9.5);
-        doc.setTextColor(71, 85, 105);
-        doc.text(`Product Type: ${o.product}`, 14, 140);
-        if (o.size) doc.text(`Size: ${o.size}`, 14, 147);
+        const emailLines = doc.splitTextToSize(`Email: ${o.customerDetails?.email || '-'}`, 84);
+        doc.text(emailLines, 14, leftY);
+        leftY += emailLines.length * 4.8;
+
+        const addrLines = doc.splitTextToSize(`Address: ${o.customerDetails?.address || '-'}`, 84).slice(0, 4);
+        doc.text(addrLines, 14, leftY);
+        leftY += addrLines.length * 4.8;
+
+        let rightY = 74.5;
+        doc.text(`Product Type: ${o.product || '-'}`, 108, rightY);
+        rightY += 5;
+
+        doc.text(`Quantity: ${qty}`, 108, rightY);
+        rightY += 5;
+
+        if (o.size) {
+            doc.text(`Size: ${o.size}`, 108, rightY);
+            rightY += 5;
+        }
+
         const metalLine = o.metalType ? `Metal: ${o.metalType}${o.metalPurity ? ' (' + o.metalPurity.toUpperCase() + ')' : ''}` : '';
-        let yPos = 154;
-        if (metalLine) { doc.text(metalLine, 14, yPos); yPos += 7; }
-        doc.text(`Weight Range: ${o.weightMin}g to ${o.weightMax}g`, 14, yPos); yPos += 7;
+        if (metalLine) {
+            doc.text(metalLine, 108, rightY);
+            rightY += 5;
+        }
+
+        doc.text(`Weight Range: ${o.weightMin}g to ${o.weightMax}g`, 108, rightY);
+        rightY += 5;
 
         let mcText = 'Making Charges: Not Specified';
         if (o.mcPercent > 0) mcText = `Making Charges: ${o.mcPercent}%`;
         else if (o.mcAmount > 0) mcText = `Making Charges: Rs. ${parseFloat(o.mcAmount).toLocaleString('en-IN')} per gram`;
-        doc.text(mcText, 14, yPos); yPos += 7;
+        doc.text(mcText, 108, rightY);
+        rightY += 5;
 
-        yPos += 5;
-        doc.line(14, yPos, 196, yPos);
-        yPos += 13;
+        const sectionBottomY = Math.max(leftY, rightY) + 2;
+        doc.setDrawColor(226, 232, 240);
+        doc.line(103, 66, 103, sectionBottomY - 2);
+        doc.line(14, sectionBottomY, 196, sectionBottomY);
+
+        // Reference Images Section (on the same page, enlarged when single image)
+        const imgSectionTop = sectionBottomY + 6;
+        const sigLineY = 252;
+        const imgBoxTop = imgSectionTop + 3.5;
+        const imgBoxBottom = sigLineY - 5;
+        const availH = Math.max(35, imgBoxBottom - imgBoxTop);
 
         doc.setFont('Helvetica', 'bold');
-        doc.setFontSize(13);
-        doc.setTextColor(37, 99, 235);
-        doc.text(`Estimated Value: Rs. ${parseFloat(o.estimatedValue).toLocaleString('en-IN')}`, 14, yPos);
+        doc.setFontSize(10.5);
+        doc.setTextColor(30, 41, 59);
+        doc.text('Reference Image(s)', 14, imgSectionTop);
+
+        const preparedImages = [];
+        if (o.images && o.images.length > 0) {
+            for (const imgUrl of o.images) {
+                try {
+                    const resp = await fetch(imgUrl);
+                    const blob = await resp.blob();
+                    const b64 = await new Promise(res => { const r = new FileReader(); r.onloadend = () => res(r.result); r.readAsDataURL(blob); });
+                    const prep = await prepareReportImageForPdf(b64);
+                    if (prep) preparedImages.push(prep);
+                } catch(e) { /* skip on error */ }
+            }
+        }
+
+        if (preparedImages.length === 0) {
+            doc.setDrawColor(226, 232, 240);
+            doc.roundedRect(14, imgBoxTop, 182, Math.min(36, availH), 2, 2, 'S');
+            doc.setFont('Helvetica', 'normal');
+            doc.setFontSize(9);
+            doc.setTextColor(148, 163, 184);
+            doc.text('No reference images uploaded.', 105, imgBoxTop + Math.min(36, availH) / 2 + 1, { align: 'center' });
+        } else if (preparedImages.length === 1) {
+            const prep = preparedImages[0];
+            const boxX = 12;
+            const boxW = 186;
+            doc.setDrawColor(226, 232, 240);
+            doc.roundedRect(boxX, imgBoxTop, boxW, availH, 1.5, 1.5, 'S');
+
+            const pad = 1;
+            const maxW = boxW - pad * 2;
+            const maxH = availH - pad * 2;
+            const ratio = Math.min(maxW / prep.w, maxH / prep.h);
+            const drawW = prep.w * ratio;
+            const drawH = prep.h * ratio;
+            const drawX = boxX + (boxW - drawW) / 2;
+            const drawY = imgBoxTop + (availH - drawH) / 2;
+
+            doc.addImage(prep.dataUrl, 'JPEG', drawX, drawY, drawW, drawH);
+        } else {
+            const count = preparedImages.length;
+            let cols = 2;
+            let rows = 1;
+            if (count <= 4) { cols = 2; rows = 2; }
+            else if (count <= 6) { cols = 3; rows = 2; }
+            else { cols = Math.ceil(Math.sqrt(count)); rows = Math.ceil(count / cols); }
+
+            const gap = 4;
+            const cellW = (182 - gap * (cols - 1)) / cols;
+            const cellH = (availH - gap * (rows - 1)) / rows;
+
+            preparedImages.forEach((prep, idx) => {
+                const col = idx % cols;
+                const row = Math.floor(idx / cols);
+                const cellX = 14 + col * (cellW + gap);
+                const cellY = imgBoxTop + row * (cellH + gap);
+
+                doc.setDrawColor(226, 232, 240);
+                doc.roundedRect(cellX, cellY, cellW, cellH, 1.5, 1.5, 'S');
+
+                const pad = 2;
+                const maxW = Math.max(4, cellW - pad * 2);
+                const maxH = Math.max(4, cellH - pad * 2);
+                const ratio = Math.min(maxW / prep.w, maxH / prep.h);
+                const drawW = prep.w * ratio;
+                const drawH = prep.h * ratio;
+                const drawX = cellX + (cellW - drawW) / 2;
+                const drawY = cellY + (cellH - drawH) / 2;
+
+                doc.addImage(prep.dataUrl, 'JPEG', drawX, drawY, drawW, drawH);
+            });
+        }
+
+        // Signatures at bottom (above letterhead footer)
+        doc.setDrawColor(100, 116, 139);
+        doc.setLineWidth(0.4);
+        doc.line(24, sigLineY, 76, sigLineY);
+        doc.line(134, sigLineY, 186, sigLineY);
 
         doc.setFont('Helvetica', 'bold');
         doc.setFontSize(9.5);
         doc.setTextColor(71, 85, 105);
-        doc.text('Customer Signature', 30, 240);
-        doc.text('Authorized Signatory', 140, 240);
-        doc.line(30, 235, 80, 235);
-        doc.line(140, 235, 190, 235);
-
-        // Append reference images if stored as URLs
-        if (o.images && o.images.length > 0) {
-            for (const imgUrl of o.images) {
-                try {
-                    doc.addPage();
-                    doc.setFontSize(9);
-                    doc.setTextColor(120);
-                    doc.text(`Reference Image for Order ${o.id}`, 10, 12);
-                    // Try to load image via fetch + blob
-                    const resp = await fetch(imgUrl);
-                    const blob = await resp.blob();
-                    const b64 = await new Promise(res => { const r = new FileReader(); r.onloadend = () => res(r.result); r.readAsDataURL(blob); });
-                    doc.addImage(b64, 'JPEG', 10, 20, 190, 260);
-                } catch(e) { /* skip on error */ }
-            }
-        }
+        doc.text('Customer Signature', 50, sigLineY + 5, { align: 'center' });
+        doc.text('Authorized Signatory', 160, sigLineY + 5, { align: 'center' });
 
         const blob = doc.output('blob');
         return URL.createObjectURL(blob);
@@ -4295,7 +4473,7 @@
 
     function renderOrderCard(o, card) {
         const cd = o.customerDetails || {};
-        const amt = parseFloat(o.estimatedValue) || 0;
+        const qty = parseInt(o.quantity, 10) || 1;
         let mcText = 'Not Specified';
         if (o.mcPercent > 0) mcText = `${o.mcPercent}%`;
         else if (o.mcAmount > 0) mcText = `₹ ${parseFloat(o.mcAmount).toLocaleString('en-IN')}`;
@@ -4307,9 +4485,9 @@
         card.innerHTML = `
             <div style="max-width:800px;margin:0 auto;background:#fff;border:1px solid #e5e7eb;border-radius:12px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,0.08);">
                 <div style="background:linear-gradient(135deg,#1e40af,#2563eb);color:#fff;padding:30px;">
-                    <div style="font-size:0.85rem;opacity:0.8;margin-bottom:6px;">CUSTOMER ORDER FORM</div>
+                    <div style="font-size:0.85rem;opacity:0.8;margin-bottom:6px;">ORDER FORM</div>
                     <div style="font-size:1.8rem;font-weight:800;">${o.id}</div>
-                    <div style="font-size:1rem;opacity:0.9;margin-top:6px;">Date: ${o.date}</div>
+                    <div style="font-size:1rem;opacity:0.9;margin-top:6px;">Date: ${o.date}${o.deliveryDate ? ' &nbsp;|&nbsp; Due Date: ' + o.deliveryDate : ''}</div>
                 </div>
                 <div style="padding:30px;display:grid;gap:24px;">
                     <div>
@@ -4326,9 +4504,9 @@
                         <div style="font-size:0.85rem;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:12px;">Order Specifications</div>
                         <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;font-size:1rem;">
                             <div style="background:#f9fafb;border-radius:8px;padding:16px;"><div style="color:#9ca3af;font-size:0.8rem;font-weight:600;">PRODUCT</div><div style="font-weight:700;margin-top:6px;">${o.product}${o.size ? ' (Size: '+o.size+')' : ''}</div></div>
+                            <div style="background:#f9fafb;border-radius:8px;padding:16px;"><div style="color:#9ca3af;font-size:0.8rem;font-weight:600;">QUANTITY</div><div style="font-weight:700;margin-top:6px;">${qty}</div></div>
                             <div style="background:#f9fafb;border-radius:8px;padding:16px;"><div style="color:#9ca3af;font-size:0.8rem;font-weight:600;">WEIGHT RANGE</div><div style="font-weight:700;margin-top:6px;">${o.weightMin}g – ${o.weightMax}g</div></div>
                             <div style="background:#f9fafb;border-radius:8px;padding:16px;"><div style="color:#9ca3af;font-size:0.8rem;font-weight:600;">MAKING CHARGES</div><div style="font-weight:700;margin-top:6px;">${mcText}</div></div>
-                            <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:16px;"><div style="color:#1d4ed8;font-size:0.8rem;font-weight:600;">ESTIMATED VALUE</div><div style="font-weight:800;font-size:1.3rem;color:#2563eb;margin-top:6px;">₹ ${amt.toLocaleString('en-IN',{minimumFractionDigits:2})}</div></div>
                         </div>
                     </div>
                     ${o.images && o.images.length > 0 ? `
@@ -4364,7 +4542,7 @@
         }
     };
 
-    // ===== Approve / Reject Customer Order =====
+    // ===== Approve / Complete / Cancel Customer Order =====
     function _updateCustomerOrderStatus(idx, newStatus, confirmMsg) {
         const orders = window._coReportOrders;
         if (!orders || !orders[idx]) return;
@@ -4373,8 +4551,11 @@
         const order = orders[idx];
         order.status = newStatus;
         order.updatedAt = new Date().toISOString();
+        const todayIso = new Date().toISOString().split('T')[0];
+        if (newStatus === 'Completed') order.completedDate = todayIso;
+        if (newStatus === 'Cancelled') order.cancelledDate = todayIso;
 
-        // Persist back to localStorage
+        // Persist back to localStorage / Supabase
         const all = JSON.parse(localStorage.getItem('manti_customer_orders') || '[]');
         const i = all.findIndex(o => o.id === order.id);
         if (i !== -1) {
@@ -4422,7 +4603,7 @@
                     mcPercent: order.mcPercent || '',
                     mcAmount: order.mcAmount || '',
                     amount: order.estimatedValue || 0,
-                    remark: `From Customer Order ${order.id}`,
+                    remark: `From Customer Order ${order.id}${(order.quantity && order.quantity > 1) ? ' (Qty: ' + order.quantity + ')' : ''}`,
                     isFixed: false,
                     status: 'Open'
                 });
@@ -4436,12 +4617,14 @@
         }
 
         // Show toast notification
-        _showCOToast(
-            newStatus === 'Converted to PO'
-                ? `✅ Order ${order.id} approved & converted to Sales Order!`
-                : `❌ Order ${order.id} has been rejected.`,
-            newStatus === 'Converted to PO' ? '#166534' : '#991b1b'
-        );
+        const toastMsgMap = {
+            'Converted to PO': { msg: `✅ Order ${order.id} approved & converted to Sales Order!`, color: '#4338ca' },
+            'Completed':       { msg: `✅ Order ${order.id} marked as Completed!`, color: '#166534' },
+            'Cancelled':       { msg: `✕ Order ${order.id} has been Cancelled.`, color: '#991b1b' },
+            'Rejected':        { msg: `❌ Order ${order.id} has been rejected.`, color: '#991b1b' }
+        };
+        const toastInfo = toastMsgMap[newStatus] || { msg: `Order ${order.id} updated to ${newStatus}.`, color: '#1e40af' };
+        _showCOToast(toastInfo.msg, toastInfo.color);
 
         // Refresh the report table
         if (typeof window.loadReport === 'function') {
@@ -4454,6 +4637,22 @@
             idx,
             'Converted to PO',
             'Approve this order and convert it to a Sales Order?'
+        );
+    };
+
+    window.completeCustomerOrder = function(idx) {
+        _updateCustomerOrderStatus(
+            idx,
+            'Completed',
+            'Mark this customer order as Completed?'
+        );
+    };
+
+    window.cancelCustomerOrder = function(idx) {
+        _updateCustomerOrderStatus(
+            idx,
+            'Cancelled',
+            'Are you sure you want to cancel this customer order?'
         );
     };
 
@@ -4471,10 +4670,14 @@
         const order = orders[idx];
         if (!confirm(`Are you sure you want to delete Customer Order ${order.id}? This action cannot be undone.`)) return;
 
-        // Filter out from localStorage
+        // Filter out from localStorage / Supabase
         const all = JSON.parse(localStorage.getItem('manti_customer_orders') || '[]');
         const filtered = all.filter(o => o.id !== order.id);
-        localStorage.setItem('manti_customer_orders', JSON.stringify(filtered));
+        if (window.syncKeyToSupabase) {
+            window.syncKeyToSupabase('manti_customer_orders', filtered);
+        } else {
+            localStorage.setItem('manti_customer_orders', JSON.stringify(filtered));
+        }
 
         // Show toast notification
         _showCOToast(`🗑 Order ${order.id} has been deleted successfully.`, '#dc2626');

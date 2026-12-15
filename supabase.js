@@ -128,13 +128,19 @@ function updateSyncIndicator() {
 
 Storage.prototype.getItem = function (key) {
     if (key.startsWith('manti_')) {
+        if (key === 'manti_active_driver_session') {
+            return originalGetItem.call(this, key);
+        }
         const memoryVal = window.ERP_MEMORY.get(key);
-        if (memoryVal !== undefined && memoryVal !== null && memoryVal !== '[]' && memoryVal !== '{}') {
-            return memoryVal;
+        const hasSeed = Boolean(window.MANTI_SEED_DATA && window.MANTI_SEED_DATA[key]);
+        if (memoryVal !== undefined && memoryVal !== null) {
+            if ((memoryVal !== '[]' && memoryVal !== '{}') || !hasSeed) {
+                return memoryVal;
+            }
         }
         let diskVal = originalGetItem.call(this, key);
         if (!diskVal || diskVal === '[]' || diskVal === '{}') {
-            if (window.MANTI_SEED_DATA && window.MANTI_SEED_DATA[key]) {
+            if (hasSeed) {
                 diskVal = JSON.stringify(window.MANTI_SEED_DATA[key]);
                 window.ERP_MEMORY.set(key, diskVal);
                 try { originalSetItem.call(this, key, diskVal); } catch(e){}
@@ -145,8 +151,14 @@ Storage.prototype.getItem = function (key) {
     return originalGetItem.call(this, key);
 };
 
+window.updateLocalMemoryOnly = function (key, strVal) {
+    if (!key) return;
+    window.ERP_MEMORY.set(key, strVal);
+    try { originalSetItem.call(localStorage, key, strVal); } catch (e) {}
+};
+
 Storage.prototype.setItem = function (key, value) {
-    if (key === 'manti_cloud_migrated' || key.startsWith('manti_scroll_') || key.startsWith('manti_val_')) {
+    if (key === 'manti_cloud_migrated' || key === 'manti_active_driver_session' || key.startsWith('manti_scroll_') || key.startsWith('manti_val_')) {
         return originalSetItem.call(this, key, value);
     }
     if (key.startsWith('manti_')) {
@@ -296,6 +308,7 @@ window._performSupabaseSync = async function(key, data) {
                 const remarkData = {
                     customerDetails: o.customerDetails || {},
                     product: o.product || '',
+                    quantity: parseInt(o.quantity, 10) || 1,
                     size: o.size || '',
                     weightMin: o.weightMin || 0,
                     weightMax: o.weightMax || 0,
@@ -307,6 +320,8 @@ window._performSupabaseSync = async function(key, data) {
                     estimatedValue: o.estimatedValue || 0,
                     images: o.images || [],
                     pdfUrl: o.pdfUrl || '',
+                    completedDate: o.completedDate || '',
+                    cancelledDate: o.cancelledDate || '',
                     remark: o.remark || '-'
                 };
                 dbOrders.push({
@@ -987,6 +1002,7 @@ window.fetchEverythingFromCloud = async function () {
                         deliveryDate: extended.deliveryDate || o.due_date || '',
                         customerDetails: extended.customerDetails || { name: o.customer_name },
                         product: o.product_name,
+                        quantity: parseInt(extended.quantity, 10) || 1,
                         size: extended.size || '',
                         weightMin: extended.weightMin || 0,
                         weightMax: extended.weightMax || 0,
@@ -997,6 +1013,8 @@ window.fetchEverythingFromCloud = async function () {
                         estimatedValue: extended.estimatedValue || o.total_amount,
                         images: extended.images || [],
                         pdfUrl: extended.pdfUrl || '',
+                        completedDate: extended.completedDate || '',
+                        cancelledDate: extended.cancelledDate || '',
                         status: o.status,
                         timestamp: o.created_at
                     });
@@ -1265,7 +1283,8 @@ window.fetchEverythingFromCloud = async function () {
             const ignoredKeys = [
                 'manti_vendor_kyc_records', 'manti_supplier_kyc_records', 'manti_staff_records',
                 'manti_assets', 'manti_delivery_challan_records', 'manti_payments_made',
-                'manti_expenses', 'manti_journal_entries', 'manti_bank_accounts', 'manti_stock_history'
+                'manti_expenses', 'manti_journal_entries', 'manti_bank_accounts', 'manti_stock_history',
+                'manti_active_driver_session'
             ];
             settingsRes.data.forEach(s => {
                 if (s.setting_key && !ignoredKeys.includes(s.setting_key)) {
@@ -1434,8 +1453,8 @@ if (document.readyState === 'complete' || document.readyState === 'interactive')
             if (settings && settings.length > 0) {
                 let hasChanges = false;
                 settings.forEach(s => {
-                    if (!s.setting_key) return;
-                    const cloudStr = JSON.stringify(s.setting_value);
+                    if (!s.setting_key || s.setting_key === 'manti_active_driver_session') return;
+                    const cloudStr = typeof s.setting_value === 'string' ? s.setting_value : JSON.stringify(s.setting_value);
                     const currentRAM = window.ERP_MEMORY.get(s.setting_key);
                     if (cloudStr !== currentRAM) {
                         window.ERP_MEMORY.set(s.setting_key, cloudStr);
