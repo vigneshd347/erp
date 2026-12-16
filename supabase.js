@@ -5,7 +5,11 @@ var SUPABASE_ANON_KEY = window.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI
 // Initialize the Supabase client safely
 try {
     if (typeof supabase !== 'undefined' && supabase && typeof supabase.createClient === 'function') {
-        window._supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+        window._supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+            global: {
+                fetch: (url, options = {}) => fetch(url, { ...options, cache: 'no-store' })
+            }
+        });
         window.supabase = window._supabaseClient;
         console.log("Supabase Client Initialized Successfully!");
     } else {
@@ -99,6 +103,22 @@ window._mantiPageUnloading = false;
 if (typeof window !== 'undefined') {
     window.addEventListener('pagehide', () => { window._mantiPageUnloading = true; });
     window.addEventListener('beforeunload', () => { window._mantiPageUnloading = true; });
+}
+
+function _showSyncNotice(msg, bgColor) {
+    if (typeof document === 'undefined' || !document.body) return;
+    let el = document.getElementById('manti-cloud-sync-toast');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'manti-cloud-sync-toast';
+        el.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:999999;padding:12px 18px;border-radius:10px;color:#fff;font-family:Inter,sans-serif;font-size:0.85rem;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,0.18);max-width:360px;transition:opacity 0.25s ease;';
+        document.body.appendChild(el);
+    }
+    el.style.background = bgColor || '#b45309';
+    el.textContent = msg;
+    el.style.opacity = '1';
+    clearTimeout(el._timer);
+    el._timer = setTimeout(() => { el.style.opacity = '0'; }, 4000);
 }
 
 function _isTransientNetworkError(err) {
@@ -409,7 +429,11 @@ window._performSupabaseSync = async function(key, data) {
                 if (upsertError) {
                     console.error("Customer Orders Sync Error:", upsertError);
                     if (!window._mantiPageUnloading && navigator.onLine !== false) {
-                        alert("Failed to save Customer Orders to Cloud: " + (upsertError.message || upsertError));
+                        if (_isTransientNetworkError(upsertError)) {
+                            _showSyncNotice("Saved locally — Cloud sync unreachable (" + (upsertError.message || "Network error") + ")", "#b45309");
+                        } else {
+                            alert("Failed to save Customer Orders to Cloud: " + (upsertError.message || upsertError));
+                        }
                     }
                 }
             } else {
@@ -587,7 +611,11 @@ window._performSupabaseSync = async function(key, data) {
                 if (upsertError) {
                     console.error("Vendor KYC Sync Error:", upsertError);
                     if (!window._mantiPageUnloading && navigator.onLine !== false) {
-                        alert("Failed to save Vendor KYC to Cloud: " + (upsertError.message || upsertError));
+                        if (_isTransientNetworkError(upsertError)) {
+                            _showSyncNotice("Vendor KYC saved locally — Cloud sync unreachable (" + (upsertError.message || "Network error") + ")", "#b45309");
+                        } else {
+                            alert("Failed to save Vendor KYC to Cloud: " + (upsertError.message || upsertError));
+                        }
                     }
                 }
             } else {
