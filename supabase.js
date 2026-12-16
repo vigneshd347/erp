@@ -228,7 +228,7 @@ Storage.prototype.setItem = function (key, value) {
                     if (!window._syncRetryCounts) window._syncRetryCounts = new Map();
                     window._syncRetryCounts.set(key, retries);
                     if (retries <= 2) {
-                        setTimeout(triggerSync, 1000);
+                        setTimeout(triggerSync, 50);
                     } else {
                         window._syncRetryCounts.delete(key);
                     }
@@ -248,9 +248,13 @@ window.awaitPendingSyncs = async function () {
     if (window.mantiSyncPromises.length > 0 || syncLocks.size > 0) {
         document.body.style.opacity = '0.5';
         document.body.style.pointerEvents = 'none';
-        while (window.mantiSyncPromises.length > 0) {
-            const snapshot = [...window.mantiSyncPromises];
-            try { await Promise.allSettled(snapshot); } catch (e) { }
+        while (window.mantiSyncPromises.length > 0 || syncLocks.size > 0) {
+            if (window.mantiSyncPromises.length > 0) {
+                const snapshot = [...window.mantiSyncPromises];
+                try { await Promise.allSettled(snapshot); } catch (e) { }
+            } else {
+                await new Promise(r => setTimeout(r, 60));
+            }
         }
         document.body.style.opacity = '1';
         document.body.style.pointerEvents = 'auto';
@@ -1064,6 +1068,7 @@ window.fetchEverythingFromCloud = async function () {
 
         console.log("%c[ERP DEBUG] All 16 queries completed.", "color: #4ade80;",
             "\n  orders:", ordersRes.data?.length ?? 'ERR:' + JSON.stringify(ordersRes.error),
+            "\n  vendor_kyc:", vendorRes.data?.length ?? 'ERR:' + JSON.stringify(vendorRes.error),
             "\n  expenses:", expensesRes.data?.length ?? 'ERR:' + JSON.stringify(expensesRes.error),
             "\n  payments:", paymentsRes.data?.length ?? 'ERR:' + JSON.stringify(paymentsRes.error),
             "\n  settings:", settingsRes.data?.length ?? 'ERR:' + JSON.stringify(settingsRes.error),
