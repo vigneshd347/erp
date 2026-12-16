@@ -125,7 +125,11 @@
     <script src="liquid-button.js"></script>
     <script src="script.js?v=24"></script>
     <script>
-        document.addEventListener('CloudDataLoaded', () => {
+        let _vendorKycInitialized = false;
+        function initVendorKYC() {
+            if (_vendorKycInitialized) return;
+            _vendorKycInitialized = true;
+
             const form = document.getElementById('vendor-form');
             const toggleBtn = document.getElementById('add-vendor-btn');
             const cancelBtn = document.getElementById('cancel-vendor');
@@ -236,10 +240,15 @@
                 window.scrollTo({ top: 0, behavior: 'smooth' });
             };
 
-            window.deleteRecord = function (index) {
+            window.deleteRecord = async function (index) {
                 if (confirm("Delete this vendor profile?")) {
                     records.splice(index, 1);
-                    localStorage.setItem('manti_vendor_kyc_records', JSON.stringify(records));
+                    if (window.syncKeyToSupabase) {
+                        await window.syncKeyToSupabase('manti_vendor_kyc_records', records);
+                    } else {
+                        localStorage.setItem('manti_vendor_kyc_records', JSON.stringify(records));
+                    }
+                    if (window.awaitPendingSyncs) await window.awaitPendingSyncs();
                     renderTable();
                     if (window.lucide && window.lucide.createIcons) lucide.createIcons();
                 }
@@ -258,56 +267,64 @@
                 editIndex = -1;
             });
 
-            form.addEventListener('submit', (e) => {
+            form.addEventListener('submit', async (e) => {
                 e.preventDefault();
 
-                const rec = {
-                    date: document.getElementById('v-date').value,
-                    id: document.getElementById('v-id').value,
-                    name: document.getElementById('v-name').value,
-                    mobile: document.getElementById('v-mobile').value,
-                    email: document.getElementById('v-email').value,
-                    gst: document.getElementById('v-gst').value,
-                    pan: document.getElementById('v-pan').value,
-                    msme: document.getElementById('v-msme').value,
-                    pin: document.getElementById('v-pin').value,
-                    address: document.getElementById('v-address').value
-                };
-
-                if (editIndex >= 0) {
-                    records[editIndex] = rec;
-                } else {
-                    records.unshift(rec); // Add to beginning
+                const submitBtn = form.querySelector('button[type="submit"]');
+                const origBtnText = submitBtn ? submitBtn.textContent : 'Save Profile';
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = 'Saving...';
                 }
 
-                localStorage.setItem('manti_vendor_kyc_records', JSON.stringify(records));
-                form.style.display = 'none';
-                renderTable();
-                if (window.lucide && window.lucide.createIcons) lucide.createIcons();
+                try {
+                    const rec = {
+                        date: document.getElementById('v-date').value || new Date().toISOString().split('T')[0],
+                        id: (document.getElementById('v-id').value || '').trim() || generateVendorId(),
+                        name: document.getElementById('v-name').value.trim(),
+                        mobile: document.getElementById('v-mobile').value.trim(),
+                        email: document.getElementById('v-email').value.trim(),
+                        gst: document.getElementById('v-gst').value.trim(),
+                        pan: document.getElementById('v-pan').value.trim(),
+                        msme: document.getElementById('v-msme').value.trim(),
+                        pin: document.getElementById('v-pin').value.trim(),
+                        address: document.getElementById('v-address').value.trim()
+                    };
+
+                    if (editIndex >= 0) {
+                        records[editIndex] = { ...records[editIndex], ...rec };
+                    } else {
+                        records.unshift(rec); // Add to beginning
+                    }
+
+                    if (window.syncKeyToSupabase) {
+                        await window.syncKeyToSupabase('manti_vendor_kyc_records', records);
+                    } else {
+                        localStorage.setItem('manti_vendor_kyc_records', JSON.stringify(records));
+                    }
+                    if (window.awaitPendingSyncs) await window.awaitPendingSyncs();
+
+                    form.style.display = 'none';
+                    editIndex = -1;
+                    renderTable();
+                    if (window.lucide && window.lucide.createIcons) lucide.createIcons();
+                } finally {
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = origBtnText;
+                    }
+                }
             });
 
-            // GST -> PAN Auto Extraction & Business Info Fetch
+            // GST -> PAN Auto Extraction
             document.getElementById('v-gst').addEventListener('input', function(e) {
                 let val = e.target.value.trim().toUpperCase();
                 e.target.value = val;
-                // Auto-fill PAN if empty
                 if (val.length === 15) {
                     let panField = document.getElementById('v-pan');
                     if (!panField.value.trim()) {
                         panField.value = val.substring(2, 12);
                     }
-                    // Fetch business details using GSTIN
-                    fetch(`https://api.example.com/gstin/${val}`)
-                        .then(res => res.json())
-                        .then(data => {
-                            if (data && data.businessName) {
-                                document.getElementById('v-name').value = data.businessName;
-                            }
-                            if (data && data.address) {
-                                document.getElementById('v-address').value = data.address;
-                            }
-                        })
-                        .catch(err => console.error('Failed to fetch GST details:', err));
                 }
             });
 
@@ -321,7 +338,10 @@
                 }
             }
             if (window.lucide && window.lucide.createIcons) lucide.createIcons();
-        });
+        }
+
+        document.addEventListener('CloudDataLoaded', initVendorKYC);
+        if (window.isCloudDataLoaded) initVendorKYC();
     </script>
 </body>
 

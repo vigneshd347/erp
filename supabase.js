@@ -525,29 +525,69 @@ window._performSupabaseSync = async function(key, data) {
                 }
             }
         } else if (key === 'manti_vendor_kyc_records') {
-            const dbVendors = data.map(v => ({
-                id: v.id, date: v.date || null, name: v.name || '', mobile: v.mobile || '', email: v.email || null,
-                company_type: v.type || null, address: v.address || null, city: v.city || null, state: v.state || null,
-                pin: v.pin || null, gst: v.gst || null, pan: v.pan || null, msme: v.msme || null, bank_name: v.bankName || null,
-                bank_branch: v.bankBranch || null, bank_acc: v.bankAcc || null, bank_ifsc: v.bankIfsc || null, bank_upi: v.bankUpi || null
-            }));
+            if (!window.supabase) return;
+            const seenVendorIds = new Set();
+            const dbVendors = [];
+            data.forEach(v => {
+                if (!v || typeof v !== 'object') return;
+                const vid = String(v.id || '').trim();
+                if (!vid || seenVendorIds.has(vid)) return;
+                seenVendorIds.add(vid);
+                dbVendors.push({
+                    id: vid,
+                    date: v.date || null,
+                    name: v.name || '',
+                    mobile: v.mobile || '',
+                    email: v.email || null,
+                    company_type: v.type || null,
+                    address: v.address || null,
+                    city: v.city || null,
+                    state: v.state || null,
+                    pin: v.pin || null,
+                    gst: v.gst || null,
+                    pan: v.pan || null,
+                    msme: v.msme || null,
+                    bank_name: v.bankName || null,
+                    bank_branch: v.bankBranch || null,
+                    bank_acc: v.bankAcc || null,
+                    bank_ifsc: v.bankIfsc || null,
+                    bank_upi: v.bankUpi || null
+                });
+            });
             if (dbVendors.length > 0) {
                 // Safely delete stale records using chunked deletes
-                const { data: cloudIds } = await window.supabase.from('vendor_kyc').select('id');
+                const { data: cloudIds } = await _supabaseRetry(() =>
+                    window.supabase.from('vendor_kyc').select('id')
+                );
                 if (cloudIds) {
                     const localIds = new Set(dbVendors.map(v => v.id));
                     const toDelete = cloudIds.filter(c => !localIds.has(c.id)).map(c => c.id);
                     if (toDelete.length > 0) {
                         for (let i = 0; i < toDelete.length; i += 100) {
                             const chunk = toDelete.slice(i, i + 100);
-                            await window.supabase.from('vendor_kyc').delete().in('id', chunk);
+                            await _supabaseRetry(() => window.supabase.from('vendor_kyc').delete().in('id', chunk));
                         }
                     }
                 }
-                const { error } = await window.supabase.from('vendor_kyc').upsert(dbVendors, { onConflict: 'id' });
-                if (error) { console.error("Vendor KYC Sync Error:", error); alert("Failed to save Vendor KYC to Cloud: " + error.message); }
+                let upsertError = null;
+                for (let i = 0; i < dbVendors.length; i += 50) {
+                    const chunk = dbVendors.slice(i, i + 50);
+                    const { error } = await _supabaseRetry(() =>
+                        window.supabase.from('vendor_kyc').upsert(chunk, { onConflict: 'id' })
+                    );
+                    if (error) {
+                        upsertError = error;
+                        break;
+                    }
+                }
+                if (upsertError) {
+                    console.error("Vendor KYC Sync Error:", upsertError);
+                    if (!window._mantiPageUnloading && navigator.onLine !== false) {
+                        alert("Failed to save Vendor KYC to Cloud: " + (upsertError.message || upsertError));
+                    }
+                }
             } else {
-                await window.supabase.from('vendor_kyc').delete().neq('id', 'NON_EXISTENT');
+                await _supabaseRetry(() => window.supabase.from('vendor_kyc').delete().neq('id', 'NON_EXISTENT'));
             }
         } else if (key === 'manti_supplier_kyc_records') {
             const dbSuppliers = data.map(v => ({
@@ -1179,6 +1219,7 @@ window.fetchEverythingFromCloud = async function () {
                 bankName: v.bank_name, bankBranch: v.bank_branch, bankAcc: v.bank_acc, bankIfsc: v.bank_ifsc, bankUpi: v.bank_upi
             }));
             window.ERP_MEMORY.set('manti_vendor_kyc_records', JSON.stringify(mappedVendors));
+            try { originalSetItem.call(localStorage, 'manti_vendor_kyc_records', JSON.stringify(mappedVendors)); } catch(e) {}
         } else {
             ensureSeedData('manti_vendor_kyc_records');
         }
